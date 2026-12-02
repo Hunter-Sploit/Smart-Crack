@@ -1,7 +1,12 @@
 **
 !Dockerfile
 !README.md
+!LICENSE
 !MANIFEST.in
+!.env.example
+!CHANGELOG.md
+!install.sh
+!run.sh
 !pyproject.toml
 !smartcrack/
 !smartcrack/**
