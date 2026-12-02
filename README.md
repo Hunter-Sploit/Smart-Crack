@@ -169,6 +169,16 @@ python -m smartcrack crack --toolname john --rules /path/to/john.conf --wordlist
 | `--mask` | No | Hashcat mask for brute-force |
 | `--rules` | No | John rules section, inline rule, or John config file containing rules |
 
+### Live execution and cancellation
+
+`smartcrack crack` streams progress as plain lines on stderr in terminals and redirected output. Hashcat uses `--status-json` to report state, progress, recovered and total targets, aggregate speed, elapsed time, and an ETA when those fields are valid. John Jumbo uses `--progress-every` and reports successful guesses, elapsed time, wordlist progress, and speed when its text output includes them. John does not expose a dependable total-target count or ETA through this parser. Short runs can finish before the first periodic update. Missing metrics are omitted.
+
+Press Ctrl+C to interrupt the launched backend process group. SmartCrack gives the group a short grace period before forcibly stopping it. It also stops a run on timeout or output overflow. Individual backend output lines are capped at 1 MiB and both streams together at 64 MiB per run. Temporary hash input and John's temporary recovery directory are cleaned up when the run ends. Live execution uses POSIX pipes and process groups. The target environment is Linux with Hashcat 6.2.6 and John Jumbo builds that advertise the required flags.
+
+Hashcat returns `0` when targets are recovered or already known and `1` on exhaustion. John can return `0` on recovery or exhaustion, so SmartCrack reports the evidence it sees and otherwise labels recovery unconfirmed. Backend errors retain the backend exit code where available. Ctrl+C returns `130`, a SmartCrack timeout returns `124`, and execution setup or output limits return `2`.
+
+SmartCrack displays validated metrics and a final summary. Raw diagnostics, candidate passwords, plaintext recoveries, and backend arguments are omitted. The backend's existing potfile behavior still applies. View recovered plaintext separately through the backend's explicit `--show` workflow using the original authorized input in its supported format. Backend diagnostic logs are disabled, and SmartCrack does not retain restore files. Existing SmartCrack run summaries contain metadata only. Dry-run does not start live execution.
+
 ## Architecture
 
 ```
@@ -203,7 +213,7 @@ User Input â†’ Identify â†’ [shows candidates + commands]
                      â†“
           Build command â†’ Execute hashcat/john
                      â†“
-          Capture bounded output â†’ Log JSON session
+          Stream bounded status â†’ Write summary metadata
 ```
 
 ## Testing
@@ -282,7 +292,6 @@ contain sensitive values. SmartCrack's CLI leaves those files in place and does 
 
 **Planned:**
 - Resume from session
-- Progress reporting for long cracks
 - Plugin system for custom extractors/identifiers
 - More archive format support
 

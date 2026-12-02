@@ -4,6 +4,7 @@ import pytest
 from typer.testing import CliRunner
 
 from smartcrack import cli
+from smartcrack.execution import BackendResult
 
 runner = CliRunner()
 
@@ -50,6 +51,7 @@ def test_ambiguous_candidate_is_rejected_noninteractive(monkeypatch, tmp_path):
     wordlist = tmp_path / "words.txt"
     wordlist.write_text("synthetic\n")
     monkeypatch.setattr(cli, "_interactive", lambda: False)
+    monkeypatch.setattr(cli, "execute_backend", lambda *a, **k: pytest.fail("backend launched"))
     monkeypatch.setattr(cli, "which", lambda name: name)
     monkeypatch.setattr(cli, "run_command", lambda command, **kwargs:
         __import__("smartcrack.utils.subprocess_safe", fromlist=["CommandResult"]).CommandResult(
@@ -71,13 +73,18 @@ def test_explicit_override_is_validated(monkeypatch, tmp_path):
     wordlist.write_text("synthetic\n")
     calls = []
     def invoke(command, **kwargs):
-        if command[-1] == "--help":
-            return __import__("smartcrack.utils.subprocess_safe", fromlist=["CommandResult"]).CommandResult(
-                0, "0 | MD5 | Raw Hash\n1000 | NTLM | Raw Hash\n", "")
+        assert command[-1] == "--help"
+        return __import__("smartcrack.utils.subprocess_safe", fromlist=["CommandResult"]).CommandResult(
+            0, "0 | MD5 | Raw Hash\n1000 | NTLM | Raw Hash\n", "")
+
+    def execute(tool, command, **kwargs):
+        assert tool == "hashcat"
         calls.append(command)
-        return __import__("smartcrack.utils.subprocess_safe", fromlist=["CommandResult"]).CommandResult(0, "", "")
+        return BackendResult("targets recovered or already known", 0, 0)
+
     monkeypatch.setattr(cli, "which", lambda name: name)
     monkeypatch.setattr(cli, "run_command", invoke)
+    monkeypatch.setattr(cli, "execute_backend", execute)
     monkeypatch.setattr(cli, "load_config", lambda: {"session_dir": str(tmp_path / "sessions")})
     monkeypatch.setattr(cli, "set_default_wordlist", lambda *_: None)
     monkeypatch.setattr(cli, "write_session", lambda *_args, **_kwargs: None)
@@ -100,6 +107,7 @@ def test_dry_run_is_redacted_and_does_not_execute_or_write(monkeypatch, tmp_path
         pytest.fail("dry run launched a cracking workload")
 
     monkeypatch.setattr(cli, "run_command", run_read_only_discovery)
+    monkeypatch.setattr(cli, "execute_backend", lambda *a, **k: pytest.fail("backend launched"))
     monkeypatch.setattr(cli, "load_config", lambda: {"default_wordlist": None})
     monkeypatch.setattr(cli, "write_session", lambda *_a, **_k: pytest.fail("session write"))
     monkeypatch.setattr(cli, "set_default_wordlist", lambda *_a: pytest.fail("config write"))

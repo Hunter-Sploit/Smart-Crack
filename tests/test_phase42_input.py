@@ -44,6 +44,7 @@ def test_mixed_batch_never_starts_backend(monkeypatch):
         return CommandResult(0, "0 | MD5 | Raw Hash\n", "")
 
     monkeypatch.setattr(cli, "run_command", discovery)
+    monkeypatch.setattr(cli, "execute_backend", lambda *a, **k: pytest.fail("backend launched"))
     result = CliRunner().invoke(cli.app, ["crack", f"{MD5}\n{SHA512}", "-t", "hashcat", "--mask", "?d"])
     assert result.exit_code == 2
     assert "Unique record 2" in result.output

@@ -23,6 +23,7 @@ from smartcrack.config.settings import load_cli_config as load_config
 from smartcrack.config.settings import reset_config, set_default_wordlist
 from smartcrack.detectors.input_detector import DetectionResult, detect_input
 from smartcrack.diagnostics import collect_diagnostics, path_status
+from smartcrack.execution import execute_backend
 from smartcrack.extractors.john_extractors import EXTRACTOR_MAP, check_inline_payload, extract_hash
 from smartcrack.identifiers.hash_identifier import (
     extract_hash_from_credential_string,
@@ -601,15 +602,13 @@ def crack(
 
         console.print(f"Running {toolname}.")
         timeout = cfg.get("timeout_seconds", 3600)
-        result = run_command(command, timeout=timeout if isinstance(timeout, int) else 3600)
-        if result.stdout:
-            console.print(_terminal_text(result.stdout), markup=False, highlight=False, end="")
-        if result.stderr:
-            console.print(_terminal_text(result.stderr), markup=False, highlight=False, end="")
-        if result.code == -1:
-            raise typer.Exit(code=2)
-        if result.code != 0:
-            raise typer.Exit(code=result.code if result.code > 0 else 1)
+        result = execute_backend(
+            toolname, command, timeout=timeout if isinstance(timeout, int) else 3600,
+            report=lambda message: typer.echo(message, err=True, color=False),
+        )
+        typer.echo(f"{toolname}: {result.summary}.", err=True, color=False)
+        if result.exit_code:
+            raise typer.Exit(code=result.exit_code)
 
         if selected_wordlist and not mask:
             set_default_wordlist(selected_wordlist)
@@ -620,7 +619,7 @@ def crack(
             "tool": toolname,
             "detected_kind": detection.kind,
             "hash_candidates": [candidate.name for candidate in candidates],
-            "return_code": result.code,
+            "return_code": result.backend_code,
         }, session_dir=session_dir)
     except (OSError, ValueError) as exc:
         message = "Could not read or prepare the input file." if dry_run else str(exc)

@@ -11,9 +11,26 @@ from typer.testing import CliRunner
 
 from smartcrack import cli
 from smartcrack.detectors.input_detector import detect_input
+from smartcrack.execution import BackendStatus
 from smartcrack.extractors import john_extractors
 from smartcrack.sessions.store import read_sessions, write_session
+from smartcrack.utils.live_process import ProcessExit
 from smartcrack.utils.subprocess_safe import MAX_CAPTURE_BYTES, CommandResult, run_command
+
+
+def _mock_backend(monkeypatch, run):
+    monkeypatch.setattr(cli, "run_command", run)
+
+    def execute(tool, command, *, timeout, report):
+        result = run(command, timeout=timeout)
+        status = BackendStatus(tool, report)
+        for stream in ("stdout", "stderr"):
+            for line in getattr(result, stream).splitlines():
+                status.read_line(stream, line)
+        status.flush()
+        return status.result(ProcessExit(result.code))
+
+    monkeypatch.setattr(cli, "execute_backend", execute)
 
 
 def test_direct_hash_uses_closed_temporary_file():
@@ -65,7 +82,7 @@ def test_mask_uses_detected_mode_without_wordlist_and_cleans_temp(monkeypatch, t
         executed["hash_path"] = command[command.index("--") + 1]
         return CommandResult(code=0, stdout="done\n", stderr="")
 
-    monkeypatch.setattr(cli, "run_command", fake_run)
+    _mock_backend(monkeypatch, fake_run)
     monkeypatch.setattr(cli, "write_session", lambda payload, session_dir=None: tmp_path / "session.json")
     result = CliRunner().invoke(cli.app, [
         "crack", "5f4dcc3b5aa765d61d8327deb882cf99", "--toolname", "hashcat", "--mask", "?a?a"
@@ -294,7 +311,7 @@ def test_auto_tool_and_fallback_wordlist_are_preserved(monkeypatch, tmp_path):
         executed.append(command)
         return CommandResult(0, "", "")
 
-    monkeypatch.setattr(cli, "run_command", fake_run)
+    _mock_backend(monkeypatch, fake_run)
     monkeypatch.setattr(cli, "set_default_wordlist", lambda path: None)
     monkeypatch.setattr(cli, "write_session", lambda *args, **kwargs: None)
     result = CliRunner().invoke(cli.app, ["crack", "5f4dcc3b5aa765d61d8327deb882cf99"])
@@ -350,7 +367,7 @@ def test_hashcat_option_boundary_and_session_redaction(monkeypatch, tmp_path):
 
     monkeypatch.setattr(cli, "which", lambda name: name)
     monkeypatch.setattr(cli, "load_config", lambda: {"session_dir": str(tmp_path)})
-    monkeypatch.setattr(cli, "run_command", fake_run)
+    _mock_backend(monkeypatch, fake_run)
     monkeypatch.setattr(cli, "write_session", lambda payload, **_: captured.update(payload))
     result = CliRunner().invoke(cli.app, [
         "crack", digest, "-t", "hashcat", "-m", "0", "--mask=--backend-info"
@@ -535,7 +552,7 @@ def test_explicit_hashcat_mode_keeps_opaque_input_file(monkeypatch, tmp_path):
     monkeypatch.setattr(cli, "load_config", lambda: {"session_dir": str(tmp_path / "sessions")})
     monkeypatch.setattr(cli, "set_default_wordlist", lambda *_: None)
     monkeypatch.setattr(cli, "which", lambda name: name)
-    monkeypatch.setattr(cli, "run_command", fake_run)
+    _mock_backend(monkeypatch, fake_run)
     result = CliRunner().invoke(cli.app, [
         "crack", str(target), "-t", "hashcat", "-m", "2500", "-w", str(wordlist)
     ])
@@ -624,7 +641,7 @@ def test_file_backed_zip_cli_only_removes_temporary_hash(monkeypatch, aes_zip_re
         assert archive.exists()
         return CommandResult(status, "", "")
 
-    monkeypatch.setattr(cli, "run_command", backend)
+    _mock_backend(monkeypatch, backend)
     result = CliRunner().invoke(cli.app, ["crack", str(archive), "-t", "john", "-w", str(wordlist)])
     assert result.exit_code == status, result.output
     assert len(input_paths) == 1 and not input_paths[0].exists()
@@ -701,6 +718,7 @@ def test_zip_cli_rejects_unusable_reference_without_partial_success(monkeypatch,
     monkeypatch.setattr(john_extractors, "run_command", lambda *_, **__: CommandResult(0, output, ""))
     monkeypatch.setattr(cli, "load_config", dict)
     monkeypatch.setattr(cli, "run_command", lambda *_, **__: pytest.fail("backend was invoked"))
+    monkeypatch.setattr(cli, "execute_backend", lambda *_, **__: pytest.fail("backend was invoked"))
     monkeypatch.setattr(cli, "_write_temporary_hash", lambda *_, **__: pytest.fail("temporary hash was written"))
 
     result = CliRunner().invoke(cli.app, ["crack", str(archive), "-t", "john", "-w", str(wordlist)])
@@ -724,7 +742,7 @@ def test_cli_leaves_legacy_session_unread_and_unchanged(monkeypatch, tmp_path):
             return CommandResult(0, "0 | MD5 | Raw Hash\n", "")
         return CommandResult(0, "", "")
 
-    monkeypatch.setattr(cli, "run_command", backend)
+    _mock_backend(monkeypatch, backend)
     result = CliRunner().invoke(cli.app, ["crack", "1" * 32, "-m", "0", "--mask", "?d"])
     assert result.exit_code == 0, result.output
     assert marker not in result.output
