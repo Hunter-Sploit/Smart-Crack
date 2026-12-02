@@ -16,7 +16,7 @@ smartcrack doctor
 
 Identification works without external tools. For CPU runs with Hashcat on Ubuntu, install `hashcat`, `pocl-opencl-icd`, and `clinfo`. For John runs, install [John the Ripper Jumbo](https://www.openwall.com/john/) and check `john --list=formats`. Distribution packages named `john` can lack Jumbo formats, progress options, and extractors.
 
-The installer uses an editable install. In an existing virtual environment, use `python -m pip install .` for a regular install or `python -m pip uninstall smartcrack` to remove it. From the checkout you can also run `./run.sh` without activating the environment. The optional Docker image includes CPU OpenCL and Debian's packaged John.
+The installer uses an editable install. In an existing virtual environment, use `python -m pip install .` for a regular install or `python -m pip uninstall smartcrack` to remove it. From the checkout you can also run `./run.sh identify example_hashes.txt` without activating the environment. The optional Docker image includes CPU OpenCL and Debian's packaged John. Run `docker compose run --rm smartcrack doctor --json` to check the image's available backends and helpers.
 
 ## Identify hashes
 
@@ -61,4 +61,17 @@ New summaries in `~/.smartcrack/sessions` contain metadata only. Legacy summarie
 - Live execution targets Linux. Ubuntu 24.04 CPU runs were validated with Hashcat 6.2.6 and John Jumbo. Debian container validation covered installation, identification, and diagnostics. RAR extraction has mock coverage. Kali, Windows, macOS, and GPU execution remain unverified.
 - SmartCrack has no resume or distributed execution commands. John may report completion without enough evidence to confirm recovery.
 
-See [Getting started](GETTING_STARTED.md) for a checkout walkthrough and [AGENTS.md](AGENTS.md) for development checks.
+## Development checks
+
+Run application checks on Linux. From an activated project virtual environment, install development tools and build the release artifacts:
+
+```bash
+python -m pip install -e '.[dev]' build
+python -m pytest tests/ -q
+python -m ruff check smartcrack tests
+python -m mypy smartcrack
+python -m build
+git diff --check
+```
+
+CI also installs the built wheel into a fresh environment and runs identification outside the checkout. See the [changelog](CHANGELOG.md) for release notes and the [registry audit](docs/registry-audit.md) for format validation.
