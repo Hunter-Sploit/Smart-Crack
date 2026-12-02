@@ -7,11 +7,15 @@ on:
 permissions:
   contents: read
 
+env:
+  NO_COLOR: "1"
+
 jobs:
   verify:
     runs-on: ubuntu-latest
     timeout-minutes: 12
     strategy:
+      fail-fast: false
       matrix:
         python: ["3.10", "3.14"]
     steps:

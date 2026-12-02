@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import struct
 import subprocess
 from pathlib import Path
@@ -723,7 +724,8 @@ def test_zip_cli_rejects_unusable_reference_without_partial_success(monkeypatch,
 
     result = CliRunner().invoke(cli.app, ["crack", str(archive), "-t", "john", "-w", str(wordlist)])
     assert result.exit_code == 2
-    assert message in " ".join(result.output.replace("│", " ").split())
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
+    assert message in " ".join(plain.replace("│", " ").split())
 
 
 def test_cli_leaves_legacy_session_unread_and_unchanged(monkeypatch, tmp_path):

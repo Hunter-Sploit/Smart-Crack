@@ -32,7 +32,7 @@ def test_mask_cannot_silently_ignore_an_explicit_wordlist(monkeypatch, extra):
         ["crack", "a" * 32, "--mask", "?d", "--wordlist", "fixture.txt", *extra],
     )
     assert result.exit_code == 2
-    assert "--mask and --wordlist are separate attack modes" in result.output
+    assert "Choose either --mask or --wordlist." in result.output
 
 
 def test_cli_import_defers_config_dependency():

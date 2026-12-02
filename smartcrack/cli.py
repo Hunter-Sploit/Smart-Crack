@@ -540,7 +540,7 @@ def crack(
     if mask and toolname and toolname != "hashcat":
         raise typer.BadParameter("--mask is supported only with hashcat")
     if mask and wordlist is not None:
-        raise typer.BadParameter("--mask and --wordlist are separate attack modes. Choose one.")
+        raise typer.BadParameter("Choose either --mask or --wordlist.")
     if (rules or john_format) and (mask or hashcat_mode is not None):
         raise typer.BadParameter("Choose options for one backend")
     if hashcat_mode is not None and toolname == "john":
