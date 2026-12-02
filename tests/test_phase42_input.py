@@ -120,7 +120,7 @@ def test_rar_inline_and_ssh_declared_lengths():
 
 
 def test_openssh_aes_ctr_has_no_legacy_hashcat_route():
-    payload = "$".join(["", "sshng", "6", "16", MD5, "16", MD5, "4", "130"])
+    payload = f"$sshng$6$16${MD5}$16${MD5}$4$130"
     candidate, = identify_hash(payload)
     assert candidate.john_format == "ssh" and candidate.hashcat_mode is None
 
