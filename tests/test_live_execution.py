@@ -38,6 +38,11 @@ def test_hashcat_omits_missing_and_invalid_metrics():
     assert hashcat_status(line, 100) == "running"
 
 
+def test_hashcat_status_after_native_carriage_return_prompt():
+    line = '[s]tatus [p]ause => \r                         \r{ "status": 5, "progress": [1, 1] }'
+    assert hashcat_status(line, 100) == "exhausted | progress 1/1 (100.0%)"
+
+
 def test_john_status_omits_candidates_and_does_not_invent_totals():
     reports = []
     monitor = BackendStatus("john", reports.append)

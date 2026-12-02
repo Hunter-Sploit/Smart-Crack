@@ -50,6 +50,9 @@ def _pair(value: object) -> tuple[int, int] | None:
 
 
 def hashcat_status(line: str, now: int) -> str | None:
+    # Hashcat 6.2.6 clears its keyboard prompt with CR before writing JSON.
+    # Parse only the last display record and never relay the prompt text.
+    line = line.rpartition("\r")[2]
     if not line.lstrip().startswith("{"):
         return None
     try:
