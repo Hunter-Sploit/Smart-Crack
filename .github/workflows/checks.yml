@@ -1,0 +1,32 @@
+name: Linux checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    strategy:
+      matrix:
+        python: ["3.10", "3.14"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - run: python -m pip install ".[dev]" build
+      - run: python -m pytest tests/ -q
+      - run: python -m ruff check smartcrack tests
+      - run: python -m mypy smartcrack
+      - run: python -m build
+      - name: Check the wheel entry point outside the checkout
+        run: |
+          python -m venv "$RUNNER_TEMP/smartcrack-wheel"
+          "$RUNNER_TEMP/smartcrack-wheel/bin/python" -m pip install dist/*.whl
+          cd "$RUNNER_TEMP"
+          "$RUNNER_TEMP/smartcrack-wheel/bin/smartcrack" identify --json aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa

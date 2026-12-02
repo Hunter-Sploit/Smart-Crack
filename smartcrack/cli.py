@@ -19,8 +19,6 @@ from rich.table import Table
 from rich.text import Text
 
 from smartcrack.backends import has_john_format, parse_hashcat_modes, parse_john_formats
-from smartcrack.config.settings import load_cli_config as load_config
-from smartcrack.config.settings import reset_config, set_default_wordlist
 from smartcrack.detectors.input_detector import DetectionResult, detect_input
 from smartcrack.diagnostics import collect_diagnostics, path_status
 from smartcrack.execution import execute_backend
@@ -41,6 +39,18 @@ MAX_HASH_INPUT_BYTES = 16 * 1024 * 1024
 MAX_BATCH_RECORDS = 100_000
 DEFAULT_IDENTIFY_LIMIT = 50
 MAX_IDENTIFY_LIMIT = 200
+
+
+def load_config() -> dict[str, object]:
+    from smartcrack.config.settings import load_cli_config
+
+    return load_cli_config()
+
+
+def set_default_wordlist(path: str) -> None:
+    from smartcrack.config.settings import set_default_wordlist as save_wordlist
+
+    save_wordlist(path)
 
 
 def _hash_lines(path: Path) -> Generator[str, None, None]:
@@ -151,7 +161,9 @@ def identify(
             "hashcat_cmd": "-", "john_cmd": "-", "notes": "no match"
         }]
         payload, account, _ = extract_hash_from_credential_string(line)
-        all_results.append({"input": "[credential record]" if account else payload[:80], "candidates": rows})
+        credential = account or any(c.john_format == "netntlmv2" for c in candidates)
+        credential = credential or payload.casefold().startswith("$krb5")
+        all_results.append({"input": "[credential record]" if credential else payload[:80], "candidates": rows})
 
     if json_output:
         console.print_json(json.dumps(all_results))
@@ -214,6 +226,8 @@ def config(
 ) -> None:
     """Manage configuration."""
     if reset:
+        from smartcrack.config.settings import reset_config
+
         reset_config()
         console.print("[yellow]Configuration reset to defaults[/yellow]")
     elif wordlist:
@@ -525,6 +539,8 @@ def crack(
         raise typer.BadParameter("toolname must be 'hashcat' or 'john'")
     if mask and toolname and toolname != "hashcat":
         raise typer.BadParameter("--mask is supported only with hashcat")
+    if mask and wordlist is not None:
+        raise typer.BadParameter("--mask and --wordlist are separate attack modes. Choose one.")
     if (rules or john_format) and (mask or hashcat_mode is not None):
         raise typer.BadParameter("Choose options for one backend")
     if hashcat_mode is not None and toolname == "john":

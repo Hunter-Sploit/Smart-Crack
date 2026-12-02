@@ -28,8 +28,9 @@ def test_doctor_human_and_json(monkeypatch):
 @pytest.mark.parametrize("missing", ["hashcat", "john"])
 def test_doctor_reports_missing_backends(monkeypatch, missing):
     from smartcrack import diagnostics
+    from smartcrack.config import settings
     monkeypatch.setattr(diagnostics, "which", lambda _: None)
-    monkeypatch.setattr(diagnostics.settings, "inspect_configuration", lambda: ("defaults", {}))
+    monkeypatch.setattr(settings, "inspect_configuration", lambda: ("defaults", {}))
     report = diagnostics.collect_diagnostics()
     assert report[missing]["available"] is False
     if missing == "john":

@@ -93,6 +93,10 @@ sudo apt-get install hashcat pocl-opencl-icd clinfo
 
 ## Usage
 
+The Linux installer creates or reuses `.venv` beside `install.sh`. Run `source .venv/bin/activate` to use the installed `smartcrack` command. To uninstall it from that environment, run `.venv/bin/python -m pip uninstall smartcrack`. Keep any backend potfiles or SmartCrack configuration you still need.
+
+The optional Docker image includes CPU OpenCL and Debian's packaged John. Check `smartcrack doctor` inside the image. Debian's John package may lack Jumbo formats, status options, or extractors. Install a verified Jumbo build if your workload needs them. Kali compatibility has not been runtime tested.
+
 ### Environment diagnostics
 
 Run `smartcrack doctor` for a read-only environment check or `smartcrack doctor --json` for structured diagnostics. The report covers backend availability, extractor utilities, OpenCL, wordlist status, and configuration/session directory status.
@@ -109,7 +113,7 @@ Dry runs do not launch cracking workloads, save configuration, or create session
 
 Identification reads up to 50 records by default. Use `--limit N` to select a limit between 1 and 200. Truncation is reported to stderr, preserving JSON output compatibility.
 
-Use UTF-8 hash text (with or without a BOM). Identification reports each record in order, including duplicates and unknown formats. Recognized credential records use an account-free preview in terminal and JSON output. Plain hash previews can still contain sensitive material. Binary containers and private keys are rejected by `identify`.
+Use UTF-8 hash text (with or without a BOM). Identification reports each record in order, including duplicates and unknown formats. Recognized account records and NetNTLMv2 or Kerberos inputs use a redacted preview in terminal and JSON output. Plain hash previews can still contain sensitive material. Binary containers and private keys are rejected by `identify`.
 
 ### 1. Identify Hashes
 
@@ -166,8 +170,10 @@ python -m smartcrack crack --toolname john --rules /path/to/john.conf --wordlist
 | `--wordlist`, `-w` | For dictionary mode | Explicit path, configured default, or detected wordlist |
 | `--hashcat-mode`, `-m` | No | Override auto-detected hashcat mode |
 | `--john-format`, `-f` | No | Override auto-detected john format |
-| `--mask` | No | Hashcat mask for brute-force |
-| `--rules` | No | John rules section, inline rule, or John config file containing rules |
+| `--mask` | No | Hashcat mask for brute-force. Omit `--wordlist`. |
+| `--rules` | No | John rules section name or path to a John config file containing rules |
+
+For an encrypted ZIP, RAR, 7z, PDF, Office document, or SSH private key you own, pass the file path to `crack`. SmartCrack selects the matching extractor by file signature. `doctor` lists the helpers on PATH. Supported variants depend on the helper output and installed backend. If a file contains mixed formats, separate the records before running a backend.
 
 ### Live execution and cancellation
 

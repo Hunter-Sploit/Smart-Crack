@@ -8,7 +8,6 @@ from typing import TypedDict
 
 from smartcrack import __version__
 from smartcrack.backends import parse_john_formats
-from smartcrack.config import settings
 from smartcrack.extractors.john_extractors import EXTRACTOR_MAP
 from smartcrack.utils.subprocess_safe import CommandResult, run_command, which
 
@@ -106,11 +105,13 @@ def _opencl_status() -> str:
 
 
 def collect_diagnostics() -> dict[str, object]:
+    from smartcrack.config.settings import inspect_configuration
+
     hashcat = _hashcat_status()
     john = _john_status()
     opencl = _opencl_status()
     extractors = {kind: [name for name in names if which(name)] for kind, names in EXTRACTOR_MAP.items()}
-    config_status, config = settings.inspect_configuration()
+    config_status, config = inspect_configuration()
     wordlist = path_status(config.get("default_wordlist"))
     sessions = path_status(config.get("session_dir"), directory=True)
     try:
