@@ -1,6 +1,7 @@
 **
 !Dockerfile
 !README.md
+!LICENSE
 !MANIFEST.in
 !.env.example
 !CHANGELOG.md
