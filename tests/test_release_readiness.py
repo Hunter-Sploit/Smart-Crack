@@ -7,6 +7,8 @@ import pytest
 from typer.testing import CliRunner
 
 from smartcrack import cli
+from smartcrack.extractors import john_extractors
+from smartcrack.utils.subprocess_safe import CommandResult
 
 
 @pytest.mark.parametrize(
@@ -46,3 +48,15 @@ def test_cli_import_defers_config_dependency():
         check=True,
         timeout=10,
     )
+
+
+def test_missing_office_helper_dependency_is_actionable_and_redacted(monkeypatch, tmp_path):
+    monkeypatch.setattr(john_extractors, "which", lambda _: "office2john")
+    monkeypatch.setattr(
+        john_extractors,
+        "run_command",
+        lambda *_a, **_k: CommandResult(1, "", "office2john: olefile python module is missing\nprivate-path"),
+    )
+    with pytest.raises(ValueError, match="requires olefile in its Python environment") as error:
+        john_extractors.extract_hash(tmp_path / "fixture.docx", "office")
+    assert "private-path" not in str(error.value)

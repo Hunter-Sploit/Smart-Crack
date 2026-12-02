@@ -209,6 +209,11 @@ def _extract(
             raise ValueError(f"John {kind} extractor timed out")
         raise ValueError(f"Could not run the John {kind} extractor; check its interpreter and dependencies")
     if result.code:
+        if kind == "office" and (
+            "olefile python module is missing" in result.stderr
+            or "No module named 'olefile'" in result.stderr
+        ):
+            raise ValueError("The John Office extractor requires olefile in its Python environment")
         raise ValueError(f"John {kind} extractor failed (exit status {result.code})")
 
     extracted = []

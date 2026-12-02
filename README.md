@@ -175,6 +175,8 @@ python -m smartcrack crack --toolname john --rules /path/to/john.conf --wordlist
 
 For an encrypted ZIP, RAR, 7z, PDF, Office document, or SSH private key you own, pass the file path to `crack`. SmartCrack selects the matching extractor by file signature. `doctor` lists the helpers on PATH. Supported variants depend on the helper output and installed backend. If a file contains mixed formats, separate the records before running a backend.
 
+If `office2john` reports missing `olefile`, install `olefile` in the Python environment used by that helper. For example, run `python -m pip install olefile` in the helper's virtual environment. It is an optional extractor dependency.
+
 ### Live execution and cancellation
 
 `smartcrack crack` streams progress as plain lines on stderr in terminals and redirected output. Hashcat uses `--status-json` to report state, progress, recovered and total targets, aggregate speed, elapsed time, and an ETA when those fields are valid. John Jumbo uses `--progress-every` and reports successful guesses, elapsed time, wordlist progress, and speed when its text output includes them. John does not expose a dependable total-target count or ETA through this parser. Short runs can finish before the first periodic update. Missing metrics are omitted.
