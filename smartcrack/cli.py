@@ -3,10 +3,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import stat
 import sys
 import tempfile
 from collections.abc import Generator, Iterable
 from contextlib import closing
+from io import StringIO
 from itertools import islice
 from pathlib import Path
 from typing import Any
@@ -21,7 +23,7 @@ from smartcrack.config.settings import load_cli_config as load_config
 from smartcrack.config.settings import reset_config, set_default_wordlist
 from smartcrack.detectors.input_detector import DetectionResult, detect_input
 from smartcrack.diagnostics import collect_diagnostics, path_status
-from smartcrack.extractors.john_extractors import EXTRACTOR_MAP, extract_hash
+from smartcrack.extractors.john_extractors import EXTRACTOR_MAP, check_inline_payload, extract_hash
 from smartcrack.identifiers.hash_identifier import (
     extract_hash_from_credential_string,
     get_identification_table_data,
@@ -34,16 +36,29 @@ from smartcrack.utils.subprocess_safe import run_command, which
 app = typer.Typer(name="smartcrack", help="SmartCrack: identify hashes and crack with hashcat/john")
 console = Console()
 MAX_HASH_LINE_LENGTH = 1024 * 1024
+MAX_HASH_INPUT_BYTES = 16 * 1024 * 1024
+MAX_BATCH_RECORDS = 100_000
 DEFAULT_IDENTIFY_LIMIT = 50
 MAX_IDENTIFY_LIMIT = 200
 
 
 def _hash_lines(path: Path) -> Generator[str, None, None]:
-    with path.open("r", encoding="utf-8-sig", errors="replace") as stream:
-        while line := stream.readline(MAX_HASH_LINE_LENGTH + 1):
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(path, flags), "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError("Hash input must be a regular file")
+        total = 0
+        while line := stream.readline(min(MAX_HASH_LINE_LENGTH, MAX_HASH_INPUT_BYTES - total) + 1):
             if len(line) > MAX_HASH_LINE_LENGTH:
                 raise ValueError("Hash input line exceeds 1 MiB")
-            value = line.strip()
+            first = total == 0
+            total += len(line)
+            if total > MAX_HASH_INPUT_BYTES:
+                raise ValueError("Hash input exceeds the 16 MiB byte budget")
+            try:
+                value = line.decode("utf-8-sig" if first else "utf-8").strip()
+            except UnicodeDecodeError:
+                raise ValueError("Hash input is not valid UTF-8") from None
             if value and not value.startswith(("#", "//", ";")):
                 yield value
 
@@ -57,10 +72,18 @@ def _first_hash_line(path: Path) -> str:
 
 
 def _raw_lines(target: str) -> Generator[str, None, None]:
-    for line in target.splitlines():
-        value = line.strip()
-        if value and not value.startswith(("#", "//", ";")):
-            yield value
+    with StringIO(target.removeprefix("\ufeff"), newline=None) as stream:
+        total = 0
+        while line := stream.readline(MAX_HASH_LINE_LENGTH + 1):
+            size = len(line.encode("utf-8"))
+            total += size
+            if size > MAX_HASH_LINE_LENGTH:
+                raise ValueError("Hash input line exceeds 1 MiB")
+            if total > MAX_HASH_INPUT_BYTES:
+                raise ValueError("Hash input exceeds the 16 MiB byte budget")
+            value = line.strip()
+            if value and not value.startswith(("#", "//", ";")):
+                yield value
 
 
 def _identification_lines(target: str, path: Path | None, limit: int = DEFAULT_IDENTIFY_LIMIT) -> list[str]:
@@ -104,6 +127,8 @@ def identify(
             return
     detection = detect_input(target.strip())
     try:
+        if detection.kind in EXTRACTOR_MAP or detection.kind == "private_key":
+            raise ValueError("Identify expects hash text. Use an authorized file with crack for extraction.")
         if detection.kind in {"binary_file", "unreadable_file", "non_regular_file"}:
             raise ValueError("Identify expects a readable text file or a hash string")
         lines = _identification_lines(target, detection.input_path, limit + 1)
@@ -124,7 +149,8 @@ def identify(
             "candidate": "Unknown", "confidence": "0%", "hashcat_mode": "-", "john_format": "-",
             "hashcat_cmd": "-", "john_cmd": "-", "notes": "no match"
         }]
-        all_results.append({"input": line[:80], "candidates": rows})
+        payload, account, _ = extract_hash_from_credential_string(line)
+        all_results.append({"input": "[credential record]" if account else payload[:80], "candidates": rows})
 
     if json_output:
         console.print_json(json.dumps(all_results))
@@ -199,7 +225,9 @@ def config(
             raise typer.BadParameter("Invalid SmartCrack configuration. Review config.json and .env.") from exc
 
 
-def _prepare_hash_input(target: str, detection: DetectionResult) -> tuple[str, str, str | None]:
+def _prepare_hash_input(
+    target: str, detection: DetectionResult, following: list[str] | None = None,
+) -> tuple[str, str, str | None]:
     """Return backend input path, first hash value, and any temporary path."""
     path = detection.input_path
     if path is not None:
@@ -210,30 +238,52 @@ def _prepare_hash_input(target: str, detection: DetectionResult) -> tuple[str, s
                     f"Could not extract a hash from this {detection.kind} file; "
                     "check that the matching John extractor is installed and supports it"
                 )
-            content = "\n".join(item.raw_hash for item in extracted)
-            tmp_path = _write_temporary_hash(content)
-            return tmp_path, extracted[0].raw_hash, tmp_path
+            records = [item.raw_hash for item in extracted]
+            if following is not None:
+                following.extend(records[1:])
+            tmp_path = _write_temporary_hash(records)
+            return tmp_path, records[0], tmp_path
         if detection.kind == "binary_file":
             return str(path.resolve()), "", None
-        first = _first_hash_line(path)
-        if extract_hash_from_credential_string(first)[0] != first:
-            with closing(_hash_lines(path)) as file_lines:
-                tmp_path = _write_temporary_hash(
-                    clean for line in file_lines if (clean := extract_hash_from_credential_string(line)[0])
-                )
-            return tmp_path, first, tmp_path
-        return str(path.resolve()), first, None
-
     if detection.kind == "private_key":
         raise ValueError("Pass a private-key file so the John SSH extractor can process it")
-    lines = list(_raw_lines(target))
-    if not lines:
-        raise ValueError("Hash input is empty")
-    hashes = [extract_hash_from_credential_string(line)[0] for line in lines]
-    if not all(hashes):
-        raise ValueError("Hash input is empty")
-    tmp_path = _write_temporary_hash("\n".join(hashes))
-    return tmp_path, hashes[0], tmp_path
+    first = ""
+    hashes: dict[str, str] = {}
+    with closing(_hash_lines(path) if path is not None else _raw_lines(target)) as lines:
+        for index, line in enumerate(lines, 1):
+            if index > MAX_BATCH_RECORDS:
+                raise ValueError("Hash input exceeds 100,000 records; split the batch")
+            clean = extract_hash_from_credential_string(line)[0]
+            if not clean or re.search(r"[\x00-\x1f\x7f-\x9f]", clean):
+                raise ValueError(f"Invalid hash text in record {index}")
+            check_inline_payload(clean)
+            if not first:
+                first = line if path is not None else clean
+            hashes.setdefault(clean, line)
+    if not hashes:
+        raise ValueError("Input contains no hash lines")
+    if following is not None:
+        following.extend(islice(hashes.values(), 1, None))
+    tmp_path = _write_temporary_hash(hashes)
+    return tmp_path, first, tmp_path
+
+
+def _check_batch_route(tool: str, selector: int | str, following: list[str]) -> None:
+    if len(following) >= MAX_IDENTIFY_LIMIT:
+        raise ValueError(
+            "Automatic selection checks up to 200 unique records. Split the input or use a verified override."
+        )
+    for index, line in enumerate(following, 2):
+        candidates = identify_hash(line)
+        if tool == "hashcat":
+            compatible = any(selector in (c.hashcat_mode, c.hashcat_alternate_mode) for c in candidates)
+        else:
+            compatible = any(c.john_format and c.john_format.casefold() == selector for c in candidates)
+        if not compatible:
+            raise ValueError(
+                f"Unique record {index} has no candidate for the selected {tool} format. "
+                "Identify the input and separate mixed or unsupported records."
+            )
 
 
 def _wordlist_error(wordlist: str | None) -> str | None:
@@ -437,6 +487,8 @@ def _print_dry_run(
     if len(candidates) > 1 and mode is None and not john_format:
         warnings.append("The input matched multiple heuristic candidates.")
     console.print("Dry run")
+    if value:
+        console.print("Preview covers only the first record. Batch compatibility is not checked.")
     console.print(f"Input type: {detection.kind}")
     console.print(f"Backend: {tool or 'pending extraction'}")
     console.print(f"Candidate: {label}", markup=False)
@@ -512,7 +564,8 @@ def crack(
                            mask, rules, error)
             return
 
-        hash_input, hash_value, temp_hash_file = _prepare_hash_input(target, detection)
+        following: list[str] = []
+        hash_input, hash_value, temp_hash_file = _prepare_hash_input(target, detection, following)
         candidates = _candidates(hash_value, target, detection, selected_wordlist)
         if not toolname:
             toolname = _auto_backend(candidates, hashcat_mode, john_format, mask, rules)
@@ -526,7 +579,10 @@ def crack(
             toolname, binary, candidates, hashcat_mode, john_format, prompt=_interactive()
         )
         if not override:
+            _check_batch_route(toolname, selector, following)
             console.print(f"Selected candidate: {candidate_name} ({selector}). Verify the input format.", markup=False)
+        elif following:
+            console.print("Explicit override applies to every record. Batch compatibility is not checked.")
         if toolname == "hashcat":
             command = [binary, "-m", str(selector), "-a", "3" if mask else "0", "--", hash_input]
             if mask:

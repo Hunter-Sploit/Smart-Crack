@@ -22,6 +22,7 @@ MAGIC_SIGNATURES: dict[bytes, str] = {
     b"-----BEGIN DSA PRIVATE KEY-----": "ssh",
     b"-----BEGIN EC PRIVATE KEY-----": "ssh",
     b"-----BEGIN PRIVATE KEY-----": "ssh",
+    b"-----BEGIN ENCRYPTED PRIVATE KEY-----": "ssh",
 }
 
 RAW_HASH_PREFIX_HINTS = {
@@ -76,7 +77,7 @@ def detect_input(target: str) -> DetectionResult:
 
         # Office Open XML files are ZIP containers. Inspect this signature before
         # the general ZIP fallback so the office extractor can be selected.
-        if sample.startswith(b"PK\x03\x04"):
+        if sample.startswith((b"PK\x03\x04", b"PK\x05\x06")):
             if b"[Content_Types].xml" in sample and any(
                 item in sample for item in (b"word/", b"xl/", b"ppt/")
             ):
@@ -104,7 +105,7 @@ def detect_input(target: str) -> DetectionResult:
 
         if b"\x00" in sample:
             return DetectionResult(path, "binary_file", 0.40, ["unrecognized binary file"])
-        text = sample.decode("utf-8", errors="ignore")
+        text = sample.decode("utf-8-sig", errors="ignore")
         if text.lstrip().startswith("-----BEGIN") and "PRIVATE KEY" in text:
             return DetectionResult(
                 input_path=path,
@@ -120,7 +121,7 @@ def detect_input(target: str) -> DetectionResult:
                                    reasons=["text file containing hashes or credentials"])
         return DetectionResult(input_path=path, kind="file", confidence=0.40, reasons=["generic file"])
 
-    target = target.strip().strip('"').strip("'")
+    target = target.removeprefix("\ufeff").strip().strip('"').strip("'")
     for prefix, kind in RAW_HASH_PREFIX_HINTS.items():
         if target.startswith(prefix):
             return DetectionResult(input_path=None, kind="raw_hash", confidence=0.90, reasons=[f"prefix matched {kind}"])

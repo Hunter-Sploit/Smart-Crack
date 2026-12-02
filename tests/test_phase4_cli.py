@@ -106,6 +106,7 @@ def test_dry_run_is_redacted_and_does_not_execute_or_write(monkeypatch, tmp_path
     result = runner.invoke(cli.app, ["crack", secret, "-t", "hashcat", "-m", "0",
                                      "-w", str(words), "--dry-run"])
     assert result.exit_code == 0 and "Mode or selector: 0" in result.output
+    assert "Preview covers only the first record" in result.output
     assert secret not in result.output and not list(tmp_path.glob("*.hash"))
     assert workload_commands == []
     assert not (tmp_path / "sessions").exists()

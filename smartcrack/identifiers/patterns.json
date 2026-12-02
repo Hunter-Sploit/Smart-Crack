@@ -319,6 +319,17 @@
     }
   },
   {
+    "pattern": "^\\$oldoffice\\$3(?:\\*[A-Fa-f0-9]{32}){2}\\*[A-Fa-f0-9]{40}\\*[A-Fa-f0-9]{64}$",
+    "name": "MS Office (old SHA1 with extra verification data)",
+    "hashcat_mode": null,
+    "john_format": "oldoffice",
+    "priority": 90,
+    "metadata": {
+      "type": "archive",
+      "context": "office"
+    }
+  },
+  {
     "pattern": "^\\$oldoffice\\$[34](?:\\*[A-Fa-f0-9]{32}){2}\\*[A-Fa-f0-9]{40}$",
     "name": "MS Office (old SHA1)",
     "hashcat_mode": 9800,

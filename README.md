@@ -109,6 +109,8 @@ Dry runs do not launch cracking workloads, save configuration, or create session
 
 Identification reads up to 50 records by default. Use `--limit N` to select a limit between 1 and 200. Truncation is reported to stderr, preserving JSON output compatibility.
 
+Use UTF-8 hash text (with or without a BOM). Identification reports each record in order, including duplicates and unknown formats. Recognized credential records use an account-free preview in terminal and JSON output. Plain hash previews can still contain sensitive material. Binary containers and private keys are rejected by `identify`.
+
 ### 1. Identify Hashes
 
 ```bash
@@ -206,6 +208,8 @@ User Input â†’ Identify â†’ [shows candidates + commands]
 
 ## Testing
 
+Run the following from the project virtual environment in the Linux Codespace.
+
 ```bash
 # All tests
 python -m pytest tests/ -v
@@ -271,7 +275,8 @@ contain sensitive values. SmartCrack's CLI leaves those files in place and does 
 **Current limits:**
 - Extractor commands for PDF, ZIP, RAR, 7z, Office, and SSH. Supported variants depend on the helper and backend build.
 - For AES ZIP helper records that reference the archive (ZFILE), SmartCrack pins the supplied archive on Linux and converts supported references to inline form. Helper output and the converted payload are each limited to 1 MiB. SmartCrack stops a ZIP helper that exceeds the output cap and reports an error for references that cannot fit. The tested John build requires inline data.
-- A file is dispatched using its first candidate line. Separate mixed formats before running a backend.
+- Text batches skip blank and full-line comment records, normalize each recognized credential record, and collapse exact duplicate payloads before dispatch. Use one confirmed format per batch. Automatic selection uses the first record and checks each remaining unique record against the selected backend format, up to 200 unique records. A verified override skips that heuristic check. Dry-run previews the first record and does not validate the full batch.
+- Text input is limited to 1 MiB per line and 16 MiB per scan. Backend preparation also caps text batches at 100,000 records. Split larger input before use. File-backed RAR3 and John PKZIP payloads are unsupported. AES ZIP references are accepted only from the helper processing the original archive.
 - No distributed cracking
 - No resume for interrupted cracks (session logging only)
 

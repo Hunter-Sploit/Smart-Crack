@@ -56,9 +56,10 @@ def extract_hash_from_credential_string(raw: str) -> tuple[str, str | None, str 
             return pwdump[2], pwdump[1], "pwdump (LM)"
 
     user, separator, rest = s.partition(":")
-    digest = len(rest) in {32, 40, 64, 128} and bool(re.fullmatch(r"[0-9A-Fa-f]+", rest))
+    digest = len(rest) in {32, 40, 56, 64, 96, 128} and bool(re.fullmatch(r"[0-9A-Fa-f]+", rest))
     if (separator and user and "$" not in user and not re.fullmatch(r"[0-9A-Fa-f]{16,}", user)
-            and (rest.startswith("$") or digest)):
+            and not re.search(r"[\x00-\x1f\x7f-\x9f]", user)
+            and (rest.startswith(("$", "{")) or digest)):
         return rest, user, "user:hash"
 
     return s, None, None
@@ -187,12 +188,11 @@ def identify_hash(text: str, wordlist: str = "wordlist.txt") -> list[HashCandida
 
     # 2. If no match or only generic Unknown Hex, try extracting from dump/shadow/user:hash format
     if not candidates or (len(candidates) == 1 and candidates[0].name == "Unknown Hex"):
-        extracted_hash, user, fmt_hint = extract_hash_from_credential_string(clean_text)
+        extracted_hash, _, fmt_hint = extract_hash_from_credential_string(clean_text)
         if extracted_hash != clean_text and fmt_hint:
-            user_info = f", user: {user}" if user else ""
             extracted_candidates = _match_patterns(
                 extracted_hash,
-                extra_note=f"(extracted from {fmt_hint}{user_info})"
+                extra_note=f"(extracted from {fmt_hint})"
             )
             if fmt_hint == "pwdump (NTLM)":
                 for candidate in extracted_candidates:

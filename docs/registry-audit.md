@@ -1,6 +1,6 @@
 # Hash registry audit
 
-Baseline `b887a29` contained 63 regex rules. The revised registry contains 95
+Baseline `b887a29` contained 63 regex rules. The Phase 3 registry contained 95
 rules, including separate representations and version or subtype rules. These
 are detection candidates. A regex match does not establish the origin of a
 digest or certify its embedded data.
@@ -157,3 +157,12 @@ indicate an ambiguous input, a different wire format, or unverified support.
 - CPU CLI smokes used two-entry synthetic wordlists and verified Hashcat MD5,
   John SHA-512 crypt with a hyphenated salt, and John AES ZIP after
   normalizing a reference. The temporary backend inputs were removed.
+## Phase 4.2 source review
+
+The bundled helper parsers keep inline data and strip the helper's filename and trailing metadata. RAR3-p handling checks the inline flag, method and declared packed length. SSH and 7z handling checks declared ciphertext and salt lengths. OldOffice type 3 may emit an additional 32-byte verification field. SmartCrack preserves it and routes the extended record to John's `oldoffice` format. The plain type 3 mapping is unchanged.
+
+ZIP retains the Phase 3 AES reference checks. SmartCrack rejects file-backed RAR3 and John PKZIP records. A helper can return no records for an unencrypted file, an unsupported variant, or malformed output. A recognized record is a format candidate, and installed backend format catalogs remain the runtime authority.
+
+Source references: [rar2john](https://github.com/openwall/john/blob/bleeding-jumbo/src/rar2john.c), [zip2john](https://github.com/openwall/john/blob/bleeding-jumbo/src/zip2john.c), [7z2john](https://github.com/openwall/john/blob/bleeding-jumbo/run/7z2john.pl), [ssh2john](https://github.com/openwall/john/blob/bleeding-jumbo/run/ssh2john.py), [office2john](https://github.com/openwall/john/blob/bleeding-jumbo/run/office2john.py), and [John OldOffice validation](https://github.com/openwall/john/blob/bleeding-jumbo/src/oldoffice_common_plug.c).
+
+Phase 4.2 parser checks use synthetic fixtures and mocked helper output. Linux runtime validation is pending.

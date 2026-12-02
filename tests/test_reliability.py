@@ -27,14 +27,17 @@ def test_direct_hash_uses_closed_temporary_file():
         Path(cleanup or path).unlink(missing_ok=True)
 
 
-def test_hash_file_is_used_as_backend_input_and_first_hash_identified(tmp_path: Path):
+def test_hash_file_is_snapshotted_and_first_hash_identified(tmp_path: Path):
     hash_file = tmp_path / "hashes.txt"
     hash_file.write_text("# sample\n5f4dcc3b5aa765d61d8327deb882cf99\n", encoding="utf-8")
     detection = detect_input(str(hash_file))
     path, hash_value, cleanup = cli._prepare_hash_input(str(hash_file), detection)
-    assert path == str(hash_file)
-    assert hash_value == "5f4dcc3b5aa765d61d8327deb882cf99"
-    assert cleanup is None
+    try:
+        assert cleanup == path and path != str(hash_file)
+        assert hash_value == "5f4dcc3b5aa765d61d8327deb882cf99"
+        assert Path(path).read_text(encoding="utf-8") == hash_value + "\n"
+    finally:
+        Path(path).unlink(missing_ok=True)
 
 
 def test_hash_file_with_option_like_name_is_passed_as_absolute_path(monkeypatch, tmp_path: Path):
@@ -43,7 +46,10 @@ def test_hash_file_with_option_like_name_is_passed_as_absolute_path(monkeypatch,
     hash_file.write_text("5f4dcc3b5aa765d61d8327deb882cf99\n", encoding="utf-8")
     detection = detect_input("-hashes.txt")
     path, _, _ = cli._prepare_hash_input("-hashes.txt", detection)
-    assert Path(path).is_absolute()
+    try:
+        assert Path(path).is_absolute()
+    finally:
+        Path(path).unlink(missing_ok=True)
 
 
 def test_mask_uses_detected_mode_without_wordlist_and_cleans_temp(monkeypatch, tmp_path: Path):
@@ -398,8 +404,9 @@ def test_extractor_finds_upstream_script_alias_and_rejects_bare_prefix(monkeypat
     monkeypatch.setattr(john_extractors, "which", lambda name: name if name.endswith(".py") else None)
     payload = "$sshng$0$8$1234567890abcdef$16$" + "a" * 32
 
-    def fake_run(command, timeout=None):
+    def fake_run(command, timeout=None, *, stop_on_stdout_overflow=False):
         assert command == ["ssh2john.py", str(tmp_path / "key")]
+        assert stop_on_stdout_overflow
         return CommandResult(0, f"unrelated$sshng$0\nkey:$sshng$0\nkey:{payload}\n", "")
 
     monkeypatch.setattr(john_extractors, "run_command", fake_run)

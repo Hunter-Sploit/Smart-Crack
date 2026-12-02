@@ -11,7 +11,9 @@ Codex is the lead and OpenCode is the independent reviewer by default. OpenCode 
 - Enforce a 90-second timeout per CLI request in the calling Codex/tool harness. Terminate the CLI process at timeout; retry once only after a transient startup/transport failure. Do not retry a completed response. Use one request at a time.
 - Preferred reviewer model: `opencode/hy4-flash-free`. Confirm it appears in the current `opencode models` output before use. Model selection remains configurable through the local `$model` variable; no model/provider is changed implicitly. If the preferred model hits a quota or provider failure, stop and ask before one bounded fallback to another currently available, user-approved model. Never retry an exhausted model or use a paid model without approval.
 
-## Tools and Codespace
+## Windows and Codespace workflow
+
+Windows owns source edits, documentation, Git operations, and agent orchestration. Make source changes in the local Windows repository. Use the existing Linux Codespace for SmartCrack execution, dependency installation, virtual environments, pytest, Ruff, mypy, backend testing, and packaging. After approval, sync changes with Git. SSH is for remote commands and status checks. Keep generated application artifacts off Windows.
 
 Resolve `gh` from PATH or standard Windows installation directories before deciding it is absent. Resolve OpenCode from PATH or the Desktop app's bundled CLI under `%APPDATA%`; inspect current version and help. Never inspect or print credential files or tokens. Keep executable paths, Codespace name/path, and model choice in local environment variables or a private untracked config, not in this repository guide.
 
@@ -23,7 +25,7 @@ if ($env:REMOTE_REPO_PATH -notmatch '^/[A-Za-z0-9._/-]+$') { throw 'Set a simple
 & $gh codespace ssh --codespace $env:CODESPACE_NAME -- "cd '$env:REMOTE_REPO_PATH' && git branch --show-current && git rev-parse HEAD && git status --short --branch"
 ```
 
-Verify repository, branch, base SHA, and status before every task. A failed `gh auth status` or network request does not mean `gh` is missing. Do not reauthenticate unless the existing authentication issue blocks a required operation, and never silently switch to a local checkout.
+Verify repository, branch, base SHA, and status before every task. A failed `gh auth status` or network request does not mean `gh` is missing. Do not reauthenticate unless the existing authentication issue blocks a required operation, and verify the Codespace checkout before running Linux validation.
 
 ## OpenCode invocation
 
@@ -54,7 +56,7 @@ CLI startup may need narrow process permission to access the existing OpenCode u
 
 Keep one reviewer session for each phase/major feature. OpenCode CLI `run --session <ID>` continues that ID, or creates the session if that ID does not exist; `--continue` means only “continue the last session” and is ambiguous when several projects are active. This `--session` behavior was confirmed by the installed CLI help in v2.4.2 and again in v2.4.3. Use the explicit ID form, not `--continue`.
 
-Use `scripts/run_opencode_review.ps1` for each review. Pass it a fresh staging snapshot; it refreshes the stable `.codex/orchestration/workspaces/<phase>` workspace in place. It reads/writes only a small session record at `.codex/orchestration/<phase>-reviewer.json` (both ignored by Git), binds that phase's session to the stable workspace path, and supplies the latest manifest and included/deleted path list on every prompt. Do not store transcript data or session IDs in tracked files. Verify the incoming manifest and exclusion list before refresh. Never point a session at the primary Codespace checkout.
+Use `scripts/run_opencode_review.ps1` for each review. Pass it a fresh staging snapshot; it refreshes the stable `.codex/orchestration/workspaces/<phase>` workspace in place. It reads/writes only a small session record at `.codex/orchestration/<phase>-reviewer.json` (both ignored by Git), binds that phase's session to the stable workspace path, and supplies the latest manifest and included/deleted path list on every prompt. Do not store transcript data or session IDs in tracked files. Verify the incoming manifest and exclusion list before refresh. Never point a session at either primary checkout.
 
 Example for continuing the Phase 4.1 reviewer session:
 
@@ -63,7 +65,7 @@ $stagingSnapshot = Join-Path $env:TEMP 'SmartCrack-Review-Phase4.1-Staging'
 & .\scripts\run_opencode_review.ps1 -Phase 'Phase4.1' -SnapshotPath $stagingSnapshot -ReviewPrompt 'Review the latest snapshot for actionable issues. Return the documented structured format.'
 ```
 
-The helper creates a session only when no phase state exists. Keep using that state ID for related reviews. Start a new session only for a new phase/unrelated task, oversized context, an invalid/corrupted prior session, a truly independent review, or an explicit user request. To recover an invalid session, first confirm it is absent from `opencode session list --format json`; then preserve/retire the old ignored state so the helper can create a replacement. Do not silently switch IDs after an error. Confirm reuse with `opencode session list --format json` from the stable workspace and verify the same ID is listed after a continuation. The selected model remains `opencode/hy4-flash-free`; quota/provider errors stop the review and require user direction.
+The helper creates a session only when no phase state exists. Keep using that state ID for related reviews. Start a new session only for a new phase/unrelated task, oversized context, an invalid/corrupted prior session, a truly independent review, or an explicit user request. To recover an invalid session, first confirm it is absent from `opencode session list --format json`; then preserve/retire the old ignored state so the helper can create a replacement. Do not silently switch IDs after an error. Confirm reuse with `opencode session list --format json` from the stable workspace and verify the same ID is listed after a continuation. The selected model remains `opencode/hy4-flash-free`; continue independently if the model is unavailable. Ask before switching models.
 
 ## Isolated snapshots with uncommitted changes
 
@@ -71,36 +73,9 @@ Use a new temporary directory outside both the Codespace checkout and OpenCode's
 
 The script filters environment files, credential/certificate/private-key files, auth/config databases, virtualenvs, caches, build outputs, common cracking inputs/outputs, session files, and logs from committed content. It rejects unsafe paths, symlinks in the committed base or allowlisted path, common sensitive/audit-output names, and generated directories. Its manifest records base SHA, included/deleted paths, and SHA256 hashes for overlays. These filters are a safety net: Codex must inspect each selected filename and contents for credentials, secrets, personal data, and cracking artifacts before packaging.
 
-Store and copy the archive with separate SSH and `gh codespace cp` commands so both exit statuses are checked. Use a unique run ID for every remote archive and local snapshot; never reuse either path:
+Create the snapshot locally from the Windows checkout using Git Bash with the existing script, or copy an explicit allowlist of reviewed files into an isolated staging directory. Keep the snapshot separate from the primary checkout. Verify the manifest base SHA against local HEAD and check its path list and hashes before review. SSH, Base64, and remote archive transfers are unnecessary for reviewing local edits.
 
-```powershell
-$runId = [guid]::NewGuid().ToString('N')
-$remoteArchive = "/tmp/smartcrack-review-$runId.tar"
-$localArchive = Join-Path $env:TEMP "smartcrack-review-$runId.tar"
-$snapshot = Join-Path $env:TEMP "SmartCrack-Review-$runId"
-if (Test-Path $snapshot) { throw 'Refusing to reuse a snapshot directory' }
-New-Item -ItemType Directory -Path $snapshot | Out-Null
-if ($env:REMOTE_REPO_PATH -notmatch '^/[A-Za-z0-9._/-]+$') { throw 'Set a simple absolute REMOTE_REPO_PATH first' }
-# Replace this example list with exact changed paths reviewed by Codex; omit args for a baseline.
-$allowlistPaths = @('AGENTS.md', 'ORCHESTRATION.md', 'scripts/create_review_snapshot.sh', '.opencode/agents/reviewer.md')
-if ($allowlistPaths | Where-Object { $_ -notmatch '^[A-Za-z0-9._/-]+$' }) { throw 'Quote or reject unsafe path names before building the remote command' }
-$allowlist = $allowlistPaths -join ' '
-$remoteCommand = "cd '$env:REMOTE_REPO_PATH' && bash scripts/create_review_snapshot.sh $allowlist > '$remoteArchive'"
-& $gh codespace ssh --codespace $env:CODESPACE_NAME -- $remoteCommand
-if ($LASTEXITCODE -ne 0) { throw 'Remote snapshot packaging failed' }
-& $gh codespace cp --codespace $env:CODESPACE_NAME "remote:$remoteArchive" $localArchive
-if ($LASTEXITCODE -ne 0) { throw 'Snapshot copy failed' }
-tar -xf $localArchive -C $snapshot
-if ($LASTEXITCODE -ne 0) { throw 'Snapshot extraction failed' }
-Remove-Item -LiteralPath $localArchive
-& $gh codespace ssh --codespace $env:CODESPACE_NAME -- "rm -f -- '$remoteArchive'"
-if ($LASTEXITCODE -ne 0) { throw 'Remote archive cleanup failed' }
-Get-Content (Join-Path $snapshot '.codex-review-manifest.txt')
-```
-
-Replace the example allowlist with only the actual changed paths. Every argument must be an uncommitted path. Include `.opencode/agents/reviewer.md` if uncommitted so the restricted reviewer is available in the snapshot. For a committed baseline, omit all arguments. Check the manifest base SHA against the remote HEAD observed immediately before packaging, and check its path lists against the approved changes.
-
-Before and after OpenCode runs, record sorted SHA256 inventories for every snapshot file and compare them. If they differ, discard the snapshot and the review result. Recheck primary Codespace status separately. The reviewer receives only the local snapshot, and its tool policy denies shell/edit actions; the primary Codespace workspace is never mounted in the reviewer environment.
+Before and after OpenCode runs, compare sorted SHA256 inventories for all snapshot files. Discard the review if the snapshot changed. Remove disposable staging and implementation workspaces after integration. Preserve the ignored session metadata and any stable workspace needed to continue its reviewer session.
 
 ## Structured findings
 

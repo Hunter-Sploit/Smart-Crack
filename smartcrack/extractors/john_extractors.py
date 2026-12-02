@@ -22,12 +22,30 @@ EXTRACTOR_MAP = {
 # Jumbo helpers can include an account field and trailing archive metadata.
 # Extract only the tagged ciphertext. Keep embedded fields and closing markers.
 PAYLOAD_PATTERNS = {
-    "pdf": r"\$pdf\$[0-9]+(?:\*-?[0-9a-f]+){10,}",
+    "pdf": r"\$pdf\$[0-9]+\*[0-9]+\*[0-9]+\*-?[0-9]+\*[01](?:\*[0-9]+\*(?:[0-9a-f]{2})+){3,5}",
     "zip": r"\$(?:zip2\$\*[0-9a-f*]+\*\$/zip2\$|pkzip\$[0-9a-f]+(?:\*[0-9a-f]+){3,}\*\$/pkzip\$)",
-    "rar": r"\$(?:rar3\$\*[01](?:\*[0-9a-f]+){2,}|rar5\$\d+(?:\$[0-9a-f]+){5})",
-    "7z": r"\$7z\$\d+(?:\$[0-9a-f]*){9,}",
-    "office": r"\$(?:office\$\*(?:2007|2010|2013)(?:\*[0-9a-f]+){6}|oldoffice\$[0134](?:\*[0-9a-f]+){3})",
-    "ssh": r"\$sshng\$\d+(?:\$[0-9a-f]+){4,}",
+    "rar": (
+        r"\$(?:rar3\$\*0\*[0-9a-f]{16}\*[0-9a-f]{32}|"
+        r"rar3\$\*1\*[0-9a-f]{16}\*[0-9a-f]{8}\*[0-9]{1,20}\*[0-9]{1,20}"
+        r"\*1\*(?:[0-9a-f]{2})+\*3[0-5]|rar5\$16\$[0-9a-f]{32}\$[0-9]{1,2}"
+        r"\$[0-9a-f]{32}\$8\$[0-9a-f]{16})"
+    ),
+    "7z": (
+        r"\$7z\$[0-9]{1,3}\$[0-9]{1,2}\$[0-9]{1,2}\$[0-9a-f]*"
+        r"\$[0-9]{1,2}\$[0-9a-f]{32}(?:\$[0-9]{1,20}){3}"
+        r"\$(?:[0-9a-f]{2})+(?:\$[0-9]{1,20}(?:\$[0-9a-f]*){1,2})?"
+    ),
+    "office": (
+        r"\$(?:office\$\*(?:2007|2010|2013)\*[0-9]+\*(?:128|256)\*16"
+        r"\*[0-9a-f]{32}\*[0-9a-f]{32}\*(?:[0-9a-f]{2}){16,32}|"
+        r"oldoffice\$[01](?:\*[0-9a-f]{32}){3}|"
+        r"oldoffice\$[34](?:\*[0-9a-f]{32}){2}\*[0-9a-f]{40}|"
+        r"oldoffice\$3(?:\*[0-9a-f]{32}){2}\*[0-9a-f]{40}\*[0-9a-f]{64})"
+    ),
+    "ssh": (
+        r"\$sshng\$[0-9]\$[0-9]{1,4}\$(?:[0-9a-f]{2})+"
+        r"\$[0-9]{1,10}\$(?:[0-9a-f]{2})+(?:\$[0-9]{1,10}\$[0-9]{1,10})?"
+    ),
 }
 PAYLOAD_REGEX = {
     kind: re.compile(rf"(?:^|:)({pattern})(?=:|$)", re.IGNORECASE)
@@ -38,7 +56,46 @@ PAYLOAD_REGEX = {
 def _extract_payload(line: str, kind: str) -> str | None:
     regex = PAYLOAD_REGEX.get(kind)
     match = regex.search(line.strip()) if regex else None
-    return match[1] if match else None
+    if not match:
+        return None
+    payload = match[1]
+    if kind == "ssh":
+        fields = payload.split("$")
+        if len(fields[4]) != 2 * int(fields[3]) or len(fields[6]) != 2 * int(fields[5]):
+            return None
+    elif kind == "7z":
+        fields = payload.split("$")
+        if len(fields[5]) != 2 * int(fields[4]) or len(fields[11]) != 2 * int(fields[9]):
+            return None
+    elif kind == "rar" and payload.casefold().startswith("$rar3$*1*"):
+        fields = payload.split("*")
+        if len(fields[7]) != 2 * int(fields[4]):
+            return None
+    return payload
+
+
+def check_inline_payload(payload: str) -> None:
+    """Keep backend file references out of text batches and helper payloads."""
+    if re.search(r"(?:^|:)\$rar3\$\*1(?:\*[^*:]*){4}\*0\*", payload, re.IGNORECASE):
+        raise ValueError("File-backed RAR3 records are unsupported. Use the original RAR archive.")
+    if re.search(r"(?:^|:)\$zip2\$[^\r\n]*\*ZFILE\*", payload, re.IGNORECASE):
+        raise ValueError("File-backed AES ZIP records require the original ZIP archive.")
+    match = re.search(r"(?:^|:)\$(pkzip2?)\$([^:]+)", payload, re.IGNORECASE)
+    if match:
+        tag, body = match[1].lower(), match[2]
+        fields = body.lower().split("*")
+        if fields[0] not in "12345678" or len(fields[0]) != 1:
+            raise ValueError("Malformed John PKZIP record")
+        cursor = 2
+        for _ in range(int(fields[0])):
+            data_type = fields[cursor] if cursor < len(fields) else ""
+            if data_type == "3":
+                raise ValueError("File-backed John PKZIP records are unsupported. Use an inline record.")
+            if data_type not in {"1", "2"}:
+                raise ValueError("Malformed John PKZIP record")
+            cursor += (6 if data_type == "1" else 11) + (tag == "pkzip2")
+        if fields[cursor:] != [f"$/{tag}$"]:
+            raise ValueError("Malformed John PKZIP record")
 
 
 # The helper can emit ZFILE, but the verified John ZIP decoder requires inline data.
@@ -107,6 +164,8 @@ def extract_hash(path: Path, kind: str) -> list[ExtractedHash]:
     if binary is None:
         raise ValueError(f"Missing John {kind} extractor. Install {' or '.join(tools)} and check PATH")
     archive = path.resolve()
+    if re.search(r"[\x00-\x1f\x7f-\x9f]", str(archive)):
+        raise ValueError("Extractor input path contains control characters")
     if kind != "zip":
         return _extract(binary, archive, kind)
 
@@ -142,9 +201,7 @@ def _extract(
 ) -> list[ExtractedHash]:
     if helper_path is None:
         helper_path = archive
-        result = run_command([binary, str(helper_path)], timeout=300)
-    else:
-        result = run_command([binary, str(helper_path)], timeout=300, stop_on_stdout_overflow=True)
+    result = run_command([binary, str(helper_path)], timeout=300, stop_on_stdout_overflow=True)
     if result.stdout.startswith("[output truncated;"):
         raise ValueError(f"John {kind} extractor output exceeded the capture limit")
     if result.code == -1:
@@ -155,6 +212,7 @@ def _extract(
         raise ValueError(f"John {kind} extractor failed (exit status {result.code})")
 
     extracted = []
+    seen: set[str] = set()
     budget = MAX_CAPTURE_BYTES
     for line in result.stdout.splitlines():
         payload = _extract_payload(line, kind)
@@ -167,8 +225,16 @@ def _extract(
                 raise ValueError("Malformed file-backed AES ZIP reference")
             payload = _inline_zip_reference(reference, archive, helper_path, stream, budget)
         if payload:
+            check_inline_payload(payload)
+            if payload in seen:
+                continue
+            seen.add(payload)
             budget -= len(payload) + 1
             if budget < 0:
                 raise ValueError(f"John {kind} extractor output exceeded the capture limit")
             extracted.append(ExtractedHash(source=kind, raw_hash=payload))
+        elif kind in {"rar", "zip"}:
+            check_inline_payload(line)
+    if not extracted and result.stdout.strip():
+        raise ValueError(f"John {kind} extractor returned no recognized inline hash records")
     return extracted

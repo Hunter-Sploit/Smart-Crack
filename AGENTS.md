@@ -22,14 +22,15 @@ The repository includes platform installers (`install.sh`, `install.bat`, `insta
 
 ## Development setup and checks
 
-Use a virtual environment and install the project dependencies, preferably with the development extra (`pip install -e ".[dev]"`) or the current `requirements.txt` plus development tools. The package metadata and source currently target Python 3.10 or newer. Python 3.12 is the version used in the current local environment.
+Edit all source and documentation in the local Windows checkout. Use Windows for editing, Git, and agent orchestration only. Run SmartCrack, install dependencies, create virtual environments, and run Python tests, Ruff, mypy, backend smoke tests, and package builds exclusively in the existing Linux Codespace. Sync source using Git after approval. Keep application artifacts and disposable workspaces off the Windows checkout.
 
-Run the checks configured/documented by the repository:
+In the Linux Codespace, activate the project virtual environment and install the development extra (`pip install -e ".[dev]"`) when needed. The package targets Python 3.10 or newer. Run:
 
-```powershell
-python -m pytest tests -v
-python -m ruff check smartcrack
+```bash
+python -m pytest tests/ -q
+python -m ruff check smartcrack tests
 python -m mypy smartcrack
+git diff --check
 ```
 
 Add focused regression tests for behavior changes. Keep tests isolated from the developer's home config/session data, avoid requiring installed cracking tools for unit tests, and mock subprocesses and executable discovery. Integration checks may be conditional on actual Hashcat/John installations. Report unavailable integrations rather than implying they ran.
