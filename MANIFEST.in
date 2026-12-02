@@ -1,1 +1,1 @@
-include .env.example requirements.txt install.sh run.sh
+include .env.example requirements.txt install.sh run.sh CHANGELOG.md GETTING_STARTED.md

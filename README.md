@@ -2,6 +2,8 @@
 
 SmartCrack identifies likely password hash formats and gives you candidate `hashcat` and `john` commands. It uses heuristic pattern matching. Scores rank candidates and do not confirm which algorithm produced an input.
 
+See the [changelog](CHANGELOG.md) for v0.2.0 release notes and validation scope.
+
 > **Authorized use only.** Run this tool only on systems you own or have explicit permission to audit.
 
 ## Quick Start
@@ -34,9 +36,8 @@ smartcrack identify example_hashes.txt
 - **Hash identification** - MD5, SHA1, SHA256, bcrypt, Argon2, NTLM, sha512crypt, Kerberos, Cisco, and more
 - **Structured format extraction** - Automatically parses Linux `/etc/shadow`, Windows pwdump/SAM dumps, and `user:hash` formats
 - **Candidate commands** - Review the input format and installed backend before running a suggested command
-- **Zero-friction cracking** - Auto-detects tool (`hashcat` or `john`) and wordlist (`wordlist_sample.txt` or `rockyou.txt`) if omitted
-- **Interactive fallback** - Prompts politely if input is omitted rather than erroring out
-- **1-Click Installers** - Quick setup scripts (`install.sh`, `install.bat`, `install.ps1`) for Linux, macOS, and Windows
+- **Backend and wordlist selection** - Uses an available backend and searches for a wordlist when none is specified. Ambiguous formats may require an explicit override.
+- **Linux setup** - `install.sh` creates a project virtual environment. Windows launch scripts are legacy and unverified.
 - **Direct CLI entrypoint** - Run `smartcrack` anywhere inside the environment
 - **Safe execution** - Argument lists, bounded output, and explicit Hashcat option boundaries
 - **Persistent configuration** - Default wordlist and settings saved to `~/.smartcrack/config.json`
@@ -73,18 +74,17 @@ changes, plus the upstream evidence and validation scope.
 ## Installation
 
 ### Prerequisites
-- Python 3.10+
-- Hashcat with an OpenCL runtime. On CPU-only Ubuntu Codespaces, PoCL provides the device.
-- John the Ripper **Jumbo** with optional extractors on PATH. Ubuntu's John core package may lack `--list=formats`.
-- Linux is the development priority. Ubuntu Codespaces is the verified environment. Debian and Kali remain targets for follow-up validation. Windows, macOS, and GPU execution are outside current validation.
+- Python 3.10+ with `venv`. On Ubuntu, install `python3` and `python3-venv` if needed.
+- Identification requires no external backend. To run a workload, use Hashcat with an OpenCL runtime or John the Ripper **Jumbo**. Install any extractor helpers separately and put them on PATH.
+- Ubuntu 24.04 Codespaces was validated with both CPU backends. The Debian 13 container was validated for installation, identification, and diagnostics. Kali, Windows, macOS, and GPU execution are unverified.
 
 ### Manual Setup
 ```bash
 git clone https://github.com/Hunter-Sploit/Smart-Crack.git
 cd Smart-Crack
-python -m venv .venv
+python3 -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]"
+python -m pip install .
 
 # Ubuntu packages for a CPU OpenCL device
 sudo apt-get install hashcat pocl-opencl-icd clinfo
@@ -105,7 +105,7 @@ Run `smartcrack doctor` for a read-only environment check or `smartcrack doctor 
 
 Identification is heuristic. Interactive terminals allow candidate selection. Non-interactive runs stop when selection is ambiguous. Use `--hashcat-mode` or `--john-format` to explicitly select a verified format.
 
-Preview a redacted plan using `smartcrack crack --dry-run -t hashcat -m 0 -w wordlist_sample.txt HASH`.
+From the checkout, preview a redacted plan using `smartcrack crack --dry-run -t hashcat -m 0 -w wordlist_sample.txt 5f4dcc3b5aa765d61d8327deb882cf99`.
 
 Dry runs do not launch cracking workloads, save configuration, or create session records. Archive extraction is skipped during dry runs.
 
@@ -141,27 +141,13 @@ smartcrack identify
 # Put only one confirmed format in a backend input file.
 # example_hashes.txt is a mixed-format identification fixture.
 
-# Explicit tool choice
-smartcrack crack -t hashcat -w wordlist_sample.txt md5-fixture.txt
-smartcrack crack -t john -w wordlist_sample.txt md5-fixture.txt
+# From the checkout, use a single synthetic MD5 fixture with the bundled wordlist.
+printf '%s\n' 5f4dcc3b5aa765d61d8327deb882cf99 > md5-fixture.txt
+smartcrack crack -t hashcat -m 0 -w wordlist_sample.txt md5-fixture.txt
+smartcrack crack -t john -f raw-md5 -w wordlist_sample.txt md5-fixture.txt
 
-# Brute-force mask attack (Hashcat)
-smartcrack crack -m 0 --mask '?d?d?d?d' hash.txt
-
-# Override hashcat mode if needed
-python -m smartcrack crack --toolname hashcat --hashcat-mode 0 --wordlist rockyou.txt hash.txt
-
-# Override john format
-python -m smartcrack crack --toolname john --john-format raw-md5 --wordlist rockyou.txt hash.txt
-
-# Use saved wordlist
-python -m smartcrack crack --toolname hashcat hash.txt
-
-# Brute-force mask attack (hashcat only)
-python -m smartcrack crack --toolname hashcat --mask '?a?a?a?a?a?a' hash.txt
-
-# Use a John config file containing a rules section
-python -m smartcrack crack --toolname john --rules /path/to/john.conf --wordlist rockyou.txt hash.txt
+# Preview a Hashcat mask plan. A mask does not use a wordlist.
+smartcrack crack --dry-run -t hashcat -m 0 --mask '?d?d' md5-fixture.txt
 ```
 
 | Option | Required | Description |

@@ -1,209 +1,53 @@
-# Getting Started with SmartCrack
+# Getting started with SmartCrack
 
-Welcome to **SmartCrack**! This guide walks you through setup, hash identification, cracking workflows, and troubleshooting common issues.
+Use SmartCrack for CTF fixtures and data you own or have explicit permission to audit. Identification is heuristic. Check the candidate format before choosing a backend mode.
 
----
+## Install on Linux
 
-## ⚡ 1-Minute Quick Start
-
-### Linux & macOS
+SmartCrack requires Python 3.10 or later and `venv`. Ubuntu 24.04 Codespaces was tested with both CPU backends. The Debian 13 container was tested for setup, identification, and diagnostics. Kali, Windows, macOS, and GPU execution remain unverified.
 
 ```bash
-git clone https://github.com/Hunter-Sploit/Smart-Crack.git
-cd Smart-Crack
-
-# Run the automated installer (creates .venv & installs dependencies)
-./install.sh
-
-# Start using SmartCrack!
-source .venv/bin/activate
-smartcrack identify '$2b$12$Yzk7dXbKj.0.EKjEpqgvN.8EhY2x3QUBgLhK5E1V0sJl1p7qFRx3u'
-```
-
-*Don't want to manually activate `.venv`? Use the wrapper script directly:*
-```bash
-./run.sh identify example_hashes.txt
-./run.sh crack example_hashes.txt
-```
-
----
-
-### Windows
-
-#### Command Prompt (cmd)
-```cmd
-git clone https://github.com/Hunter-Sploit/Smart-Crack.git
-cd Smart-Crack
-install.bat
-.venv\Scripts\activate
-smartcrack identify example_hashes.txt
-```
-
-#### PowerShell
-```powershell
-git clone https://github.com/Hunter-Sploit/Smart-Crack.git
-cd Smart-Crack
-.\install.ps1
-.\.venv\Scripts\Activate.ps1
-smartcrack identify example_hashes.txt
-```
-
-*Or run directly without activation:*
-```cmd
-run.bat identify example_hashes.txt
-run.bat crack example_hashes.txt
-```
-
----
-
-## 💡 About `.venv` (Virtual Environments)
-
-> [!NOTE]
-> **Why is `.venv/` not committed into Git?**
-> A Python virtual environment contains machine-specific absolute file paths and pre-compiled binaries compiled for your specific operating system (Linux vs Windows vs macOS) and Python version.
->
-> If a `.venv` directory from one machine is shared to another computer, Python breaks immediately with `bad interpreter` or missing path errors.
->
-> The included `install.sh` / `install.bat` / `install.ps1` scripts automatically generate a 100% compatible `.venv` specifically for your computer in under 10 seconds.
-
----
-
-## 🛠️ Installing Cracking Backends
-
-SmartCrack identifies hashes and auto-generates optimized commands for **Hashcat** (GPU/CPU) and **John the Ripper** (CPU). To run the actual cracking tasks, make sure either tool is installed on your system.
-
-### Ubuntu / Debian / Kali Linux
-```bash
+# Ubuntu prerequisites, if missing
 sudo apt-get update
-sudo apt-get install -y hashcat john john-data
+sudo apt-get install git python3 python3-venv
+
+git clone https://github.com/Hunter-Sploit/Smart-Crack.git
+cd Smart-Crack
+./install.sh
+source .venv/bin/activate
+smartcrack doctor
 ```
 
-### macOS (Homebrew)
-```bash
-brew install hashcat john
-```
+You can also run `./run.sh identify example_hashes.txt` from the checkout. Identification works without Hashcat or John. For Hashcat on an Ubuntu CPU, install `hashcat`, `pocl-opencl-icd`, and `clinfo`. For John workloads, install [John the Ripper Jumbo](https://www.openwall.com/john/) and verify `john --list=formats`. Distro packages named `john` can lack Jumbo features. `smartcrack doctor --json` reports which backends and helpers are visible on PATH.
 
-### Windows
-- **Hashcat**: Download the latest release from [hashcat.net](https://hashcat.net/hashcat/) and extract it to a folder in your `PATH`.
-- **John the Ripper**: Download Windows binaries from [openwall.com/john](https://www.openwall.com/john/).
+## Identify and run a synthetic fixture
 
----
-
-## 🚀 Usage Guide
-
-### 1. Identifying Hashes (`smartcrack identify`)
-
-SmartCrack identifies over 70+ hash formats with confidence ratings, Hashcat modes, John formats, and ready-to-run commands.
-
-#### Identify a single hash string:
-> [!IMPORTANT]
-> If your hash contains `$` signs (like bcrypt, sha512crypt, etc.), **always wrap it in single quotes (`'...'`) in bash/zsh** so your shell does not treat `$2b` or `$6` as bash variables!
+Run these examples from the checkout. Quote hashes that contain `$` so the shell preserves them. `example_hashes.txt` contains mixed formats for identification. Use a separate file with one confirmed format for a backend workload.
 
 ```bash
-smartcrack identify '$2b$12$Yzk7dXbKj.0.EKjEpqgvN.8EhY2x3QUBgLhK5E1V0sJl1p7qFRx3u'
+smartcrack identify 'admin:5f4dcc3b5aa765d61d8327deb882cf99'
+smartcrack identify example_hashes.txt --limit 5 --json
+
+printf '%s\n' 5f4dcc3b5aa765d61d8327deb882cf99 > md5-fixture.txt
+smartcrack crack --dry-run -t hashcat -m 0 -w wordlist_sample.txt md5-fixture.txt
+smartcrack crack -t hashcat -m 0 -w wordlist_sample.txt md5-fixture.txt
+# Or use John Jumbo for the same fixture
+smartcrack crack -t john -f raw-md5 -w wordlist_sample.txt md5-fixture.txt
 ```
 
-#### Identify from credential dumps or shadow files:
-SmartCrack automatically detects and parses structured formats:
-- **Linux `/etc/shadow`**:
-  ```bash
-  smartcrack identify 'root:$6$rounds=5000$salt$hash:18000:0:99999:7:::'
-  ```
-- **Windows pwdump / SAM**:
-  ```bash
-  smartcrack identify 'Administrator:500:aad3b435b51404eeaad3b435b51404ee:31d6cfe0d16ae931b73c59d7e0c089c0:::'
-  ```
-- **User:Hash format**:
-  ```bash
-  smartcrack identify 'admin:5f4dcc3b5aa765d61d8327deb882cf99'
-  ```
+Dry-run previews the first record without starting a workload. Specify `--hashcat-mode` or `--john-format` when candidate selection is ambiguous. With Hashcat `--mask`, omit `--wordlist`. Progress and completion summaries go to stderr, and Ctrl+C cancels the run.
 
-#### Identify a list of hashes from a file:
+SmartCrack omits plaintext recoveries from progress. For this fixture, use the corresponding backend's explicit result command if you need to view them:
+
 ```bash
-smartcrack identify example_hashes.txt
+hashcat --logfile-disable -m 0 --show md5-fixture.txt
+john --show --format=raw-md5 md5-fixture.txt
 ```
 
-#### Interactive Mode:
-If you run `smartcrack identify` without arguments, SmartCrack will politely prompt you to enter the hash or file path:
-```bash
-smartcrack identify
-# Prompt: Enter hash, dump line, or file path to identify:
-```
+## Encrypted files and troubleshooting
 
-#### JSON Output (for scripting and pipelines):
-```bash
-smartcrack identify example_hashes.txt --json
-```
-
----
-
-### 2. Cracking Hashes (`smartcrack crack`)
-
-SmartCrack automatically detects available tools (`hashcat` or `john`), infers the correct hash algorithm, and selects a wordlist.
-
-#### Simple Auto-Crack:
-```bash
-smartcrack crack example_hashes.txt
-```
-SmartCrack will:
-1. Detect hash format (e.g. MD5 mode 0).
-2. Check whether `hashcat` or `john` is installed and pick the best one.
-3. Use your configured default wordlist, or fall back to `wordlist_sample.txt` or system wordlists (`rockyou.txt`).
-4. Execute safely without shell injection.
-
-#### Manual Tool Choice:
-```bash
-# Force hashcat
-smartcrack crack -t hashcat -w wordlist_sample.txt example_hashes.txt
-
-# Force john
-smartcrack crack -t john -w wordlist_sample.txt example_hashes.txt
-```
-
-#### Brute-force / Mask Attack:
-```bash
-# 4-digit PIN brute-force with Hashcat
-smartcrack crack -m 0 --mask '?d?d?d?d' hash.txt
-```
-
----
-
-### 3. Persistent Configuration (`smartcrack config`)
-
-Set a default wordlist once so you never have to specify `--wordlist` again:
-```bash
-# Set your favorite wordlist (e.g. rockyou.txt)
-smartcrack config --wordlist /usr/share/wordlists/rockyou.txt
-
-# View current settings
-smartcrack config --show
-
-# Reset configuration to defaults
-smartcrack config --reset
-```
-
----
-
-## ❓ Frequently Asked Questions & Troubleshooting
-
-### Q: Why did identification fail when I pasted a hash starting with `$2b$`?
-**A:** In Bash and Zsh, unquoted `$2b` is evaluated as an empty shell variable! Always wrap hashes in single quotes:
-```bash
-# Correct:
-smartcrack identify '$2b$12$Yzk7dXbKj.0.EKjEpqgvN.8EhY2x3QUBgLhK5E1V0sJl1p7qFRx3u'
-
-# Or let SmartCrack prompt you:
-smartcrack identify
-```
-
-### Q: Why did I get "Neither hashcat nor john was found in PATH"?
-**A:** SmartCrack is an intelligent identification and orchestrator engine. To perform cracking operations, install `hashcat` or `john`:
-- Debian/Ubuntu: `sudo apt install hashcat john`
-- macOS: `brew install hashcat john`
-
-### Q: How do I crack protected archives (ZIP, PDF, Office, SSH)?
-**A:** SmartCrack integrates with `john` extractors (`zip2john`, `pdf2john`, `office2john`, `ssh2john`). Simply point `smartcrack crack` at the protected archive file:
-```bash
-smartcrack crack protected_file.pdf
-```
-SmartCrack will extract the hash into a temporary file, identify the format, and launch the cracking process.
+- Pass the path of an authorized ZIP, RAR, 7z, PDF, Office document, or SSH private key to `smartcrack crack`. Run `doctor` to check for the matching helper. Supported variants depend on the helper and backend. RAR parsing has mock coverage, but real RAR extraction was not validated for v0.2.0.
+- If `office2john` reports missing `olefile`, install it in the helper's Python environment. It is optional for SmartCrack itself.
+- If an automatic choice is ambiguous or the installed backend lacks a format, check `identify`, `doctor`, and the [registry audit](docs/registry-audit.md). Use an explicit selector only after confirming the representation.
+- To save a readable wordlist, run `smartcrack config --wordlist "$PWD/wordlist_sample.txt"` from the checkout. `smartcrack config --show` displays the current configuration.
+- To uninstall the package from this checkout's environment, run `.venv/bin/python -m pip uninstall smartcrack`. Backend tools, their result stores, and your SmartCrack configuration are separate.
