@@ -131,7 +131,8 @@ class TestHashIdentifier:
         names = [c.name for c in candidates]
         assert "MD5" in names
         assert "NTLM" in names
-        assert any("user: admin" in c.notes for c in candidates)
+        assert any("extracted from user:hash" in c.notes for c in candidates)
+        assert all("admin" not in c.notes for c in candidates)
 
     def test_shadow_file_format(self):
         line = "root:$6$rounds=5000$usesomesillystri$D4IrlXatmP7rx3v3mqhkRfQu3VcQMgcEiDAFiIgX73QuIxFTO79SRK.nm.FDKEt0WBj6D61MszIDZuvApdqs71:15323:0:99999:7:::"

@@ -206,7 +206,7 @@ class TestCliCommands:
         result = runner.invoke(app, ["identify", "admin:5f4dcc3b5aa765d61d8327deb882cf99"])
         assert result.exit_code == 0
         assert "MD5" in result.stdout
-        assert "admin" in result.stdout
+        assert "admin" not in result.stdout
 
 
 if __name__ == "__main__":
