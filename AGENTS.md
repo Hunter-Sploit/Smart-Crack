@@ -63,3 +63,7 @@ Add focused regression tests for behavior changes. Keep tests isolated from the 
 - Confirm the actual minimum Python version before changing syntax or metadata; current code and metadata require Python 3.10 or newer.
 - Read the relevant source and tests before editing, verify tool-specific options against current upstream documentation, and keep changes scoped to the user's request. Do not implement roadmap ideas unless asked.
 - SmartCrack is for hashes and files the user owns or is explicitly authorized to audit. Keep examples and testing within that scope.
+
+## Multi-agent workflow
+
+Before delegating implementation or review, read [ORCHESTRATION.md](ORCHESTRATION.md) for the Codex/OpenCode roles, safe snapshot handoff, and verification requirements.
