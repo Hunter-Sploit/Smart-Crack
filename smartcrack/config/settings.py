@@ -5,7 +5,7 @@ import os
 import tempfile
 from pathlib import Path
 
-from pydantic import Field, ValidationError
+from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -40,7 +40,7 @@ def get_settings() -> Settings:
 def _load_or_migrate() -> Settings:
     if CONFIG_PATH.exists():
         try:
-            old = json.loads(CONFIG_PATH.read_text())
+            old = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
             return Settings(
                 default_wordlist=old.get("default_wordlist"),
                 wordlists=old.get("wordlists", []),
@@ -48,14 +48,14 @@ def _load_or_migrate() -> Settings:
                 timeout_seconds=old.get("timeout_seconds", 3600),
                 session_dir=old.get("session_dir", str(CONFIG_DIR / "sessions")),
             )
-        except (json.JSONDecodeError, OSError, TypeError, AttributeError, ValidationError):
+        except (ValueError, OSError, TypeError, AttributeError):
             pass
     return Settings()
 
 
 def save_settings(settings: Settings) -> None:
     global _settings
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+    CONFIG_DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd, temp_name = tempfile.mkstemp(prefix="config-", suffix=".tmp", dir=CONFIG_DIR)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:

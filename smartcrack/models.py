@@ -29,6 +29,7 @@ class HashCandidate:
     john_format: str | None = None
     notes: str = ""
     commands: dict[str, str] = field(default_factory=dict)
+    hashcat_alternate_mode: int | None = None
 
 
 @dataclass

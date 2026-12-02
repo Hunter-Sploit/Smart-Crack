@@ -5,15 +5,16 @@ import os
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+from uuid import uuid4
 
 SESSION_DIR = Path.home() / ".smartcrack" / "sessions"
 
 
 def write_session(payload: dict, session_dir: Path | str | None = None) -> Path:
     directory = Path(session_dir) if session_dir is not None else SESSION_DIR
-    directory.mkdir(parents=True, exist_ok=True)
+    directory.mkdir(mode=0o700, parents=True, exist_ok=True)
     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
-    out = directory / f"session_{stamp}.json"
+    out = directory / f"session_{stamp}_{uuid4().hex}.json"
     fd, temp_name = tempfile.mkstemp(prefix="session-", suffix=".tmp", dir=directory)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
@@ -31,14 +32,16 @@ def read_sessions(limit: int | None = None, session_dir: Path | str | None = Non
     if not directory.exists():
         return []
     files = sorted(directory.glob("session_*.json"), reverse=True)
-    if limit is not None:
-        files = files[: max(0, limit)]
-    sessions = []
-    for f in files:
+    sessions: list[dict] = []
+    for file in files:
+        if limit is not None and len(sessions) >= limit:
+            break
         try:
-            sessions.append(json.loads(f.read_text(encoding="utf-8")))
-        except (json.JSONDecodeError, OSError):
+            payload = json.loads(file.read_text(encoding="utf-8"))
+        except (ValueError, OSError):
             continue
+        if isinstance(payload, dict):
+            sessions.append(payload)
     return sessions
 
 

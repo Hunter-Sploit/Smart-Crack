@@ -4,13 +4,17 @@ import json
 import os
 import re
 import tempfile
+from collections.abc import Generator, Iterable
+from contextlib import closing
 from fnmatch import fnmatchcase
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
 import typer
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
 
 from smartcrack.config.settings import load_config, reset_config, set_default_wordlist
 from smartcrack.detectors.input_detector import DetectionResult, detect_input
@@ -28,42 +32,44 @@ console = Console()
 MAX_HASH_LINE_LENGTH = 1024 * 1024
 
 
-def _first_hash_line(path: Path) -> str:
-    """Read the first non-comment hash line without loading the whole file."""
-    with path.open("r", encoding="utf-8", errors="replace") as stream:
+def _hash_lines(path: Path) -> Generator[str, None, None]:
+    with path.open("r", encoding="utf-8-sig", errors="replace") as stream:
         while line := stream.readline(MAX_HASH_LINE_LENGTH + 1):
             if len(line) > MAX_HASH_LINE_LENGTH:
                 raise ValueError("Hash input line exceeds 1 MiB")
             value = line.strip()
             if value and not value.startswith(("#", "//", ";")):
-                return value
-    raise ValueError("Input file contains no hash lines")
+                yield value
+
+
+def _first_hash_line(path: Path) -> str:
+    with closing(_hash_lines(path)) as lines:
+        first = next(lines, None)
+    if first is None:
+        raise ValueError("Input file contains no hash lines")
+    return first
 
 
 def _identification_lines(target: str, path: Path | None) -> list[str]:
     if path is None:
-        source = target.splitlines() or [target]
-        return [line.strip() for line in source if line.strip() and not line.strip().startswith(("#", "//", ";"))][:50]
-
-    lines: list[str] = []
-    with path.open("r", encoding="utf-8", errors="replace") as stream:
-        while len(lines) < 50:
-            line = stream.readline(MAX_HASH_LINE_LENGTH + 1)
-            if not line:
-                break
-            if len(line) > MAX_HASH_LINE_LENGTH:
-                raise ValueError("Hash input line exceeds 1 MiB")
-            value = line.strip()
-            if value and not value.startswith(("#", "//", ";")):
-                lines.append(value)
-    return lines
+        return [line.strip() for line in target.splitlines()
+                if line.strip() and not line.strip().startswith(("#", "//", ";"))][:50]
+    with closing(_hash_lines(path)) as lines:
+        return list(islice(lines, 50))
 
 
-def _write_temporary_hash(content: str) -> str:
+def _terminal_text(value: str) -> str:
+    return re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]", "", value)
+
+
+def _write_temporary_hash(content: str | Iterable[str]) -> str:
     fd, tmp_path = tempfile.mkstemp(suffix=".hash", text=True)
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
-            stream.write(content.rstrip("\r\n") + "\n")
+            if isinstance(content, str):
+                stream.write(content.rstrip("\r\n") + "\n")
+            else:
+                stream.writelines(f"{line}\n" for line in content)
         return tmp_path
     except BaseException:
         Path(tmp_path).unlink(missing_ok=True)
@@ -105,13 +111,16 @@ def identify(
 
     for result in all_results:
         if len(all_results) > 1:
-            console.print(f"\n[bold]Input:[/bold] {result['input']}")
-        table = Table(title="Identification Results" if len(all_results) == 1 else None)
+            console.print("Input:", _terminal_text(result["input"]), markup=False)
+        table = Table(title="Identification Results" if len(all_results) == 1 else None,
+                      caption="Scores rank candidates and do not confirm a format.")
         for column in ("Candidate", "Conf.", "Hashcat Mode", "John Format", "Hashcat Command", "John Command", "Notes"):
             table.add_column(column)
         for row in result["candidates"]:
-            table.add_row(row["candidate"], row["confidence"], row["hashcat_mode"], row["john_format"],
-                          row["hashcat_cmd"], row["john_cmd"], row["notes"])
+            table.add_row(*(Text(_terminal_text(row[key])) for key in (
+                "candidate", "confidence", "hashcat_mode", "john_format", "hashcat_cmd",
+                "john_cmd", "notes",
+            )))
         console.print(table)
 
 
@@ -127,7 +136,7 @@ def config(
         console.print("[yellow]Configuration reset to defaults[/yellow]")
     elif wordlist:
         set_default_wordlist(wordlist)
-        console.print(f"[green]Default wordlist set:[/green] {wordlist}")
+        console.print("Default wordlist set:", _terminal_text(wordlist), markup=False)
     else:
         console.print(load_config())
 
@@ -146,16 +155,26 @@ def _prepare_hash_input(target: str, detection: DetectionResult) -> tuple[str, s
             content = "\n".join(item.raw_hash for item in extracted)
             tmp_path = _write_temporary_hash(content)
             return tmp_path, extracted[0].raw_hash, tmp_path
-        return str(path.resolve()), extract_hash_from_credential_string(_first_hash_line(path))[0], None
+        first = _first_hash_line(path)
+        if extract_hash_from_credential_string(first)[0] != first:
+            with closing(_hash_lines(path)) as file_lines:
+                tmp_path = _write_temporary_hash(
+                    clean for line in file_lines if (clean := extract_hash_from_credential_string(line)[0])
+                )
+            return tmp_path, first, tmp_path
+        return str(path.resolve()), first, None
 
     if detection.kind == "private_key":
         raise ValueError("Pass a private-key file so the John SSH extractor can process it")
-    value = "\n".join(extract_hash_from_credential_string(line)[0]
-                      for line in target.splitlines() if line.strip())
-    if not value:
+    lines = [line.strip() for line in target.splitlines()
+             if line.strip() and not line.strip().startswith(("#", "//", ";"))]
+    if not lines:
         raise ValueError("Hash input is empty")
-    tmp_path = _write_temporary_hash(value)
-    return tmp_path, value.splitlines()[0].strip(), tmp_path
+    hashes = [extract_hash_from_credential_string(line)[0] for line in lines]
+    if not all(hashes):
+        raise ValueError("Hash input is empty")
+    tmp_path = _write_temporary_hash("\n".join(hashes))
+    return tmp_path, hashes[0], tmp_path
 
 
 def _wordlist_error(wordlist: str | None) -> str | None:
@@ -169,18 +188,51 @@ def _wordlist_error(wordlist: str | None) -> str | None:
     return None
 
 
-def _validate_john_format(binary: str, format_name: str) -> None:
-    result = run_command([binary, "--list=formats"], timeout=30)
+def _backend_catalog(command: list[str], name: str) -> str:
+    result = run_command(command, timeout=30)
     if result.code != 0:
-        message = result.stderr.strip() or result.stdout.strip() or "no format list returned"
-        raise ValueError(f"Could not check John formats: {message}")
-    available = {
-        token.casefold()
-        for token in re.findall(r"[A-Za-z0-9_+.-]+", f"{result.stdout}\n{result.stderr}")
-    }
-    requested = [part.strip().casefold() for part in format_name.split(",") if part.strip()]
-    if not requested or any(not any(fnmatchcase(candidate, pattern) for candidate in available) for pattern in requested):
-        raise ValueError(f"John format '{format_name}' is not available in this build")
+        message = next(
+            (line for line in reversed((result.stderr or result.stdout).splitlines()) if line.strip()),
+            "no diagnostic returned",
+        )
+        raise ValueError(f"Could not check {name}: {_terminal_text(message)[:300]}")
+    return result.stdout
+
+
+def _validate_hashcat_mode(binary: str, mode: int, alternate: int | None = None) -> int:
+    catalog = _backend_catalog([binary, "--help"], "Hashcat modes")
+    modes = {int(value) for value in re.findall(r"(?m)^[ \t]*([0-9]{1,8})[ \t]+\|[^|\n]+\|[^|\n]+$", catalog)}
+    if not modes:
+        raise ValueError("Hashcat returned no readable mode catalog")
+    if mode in modes:
+        return mode
+    if alternate is not None and alternate in modes:
+        return alternate
+    requested = f"{mode} or {alternate}" if alternate is not None else str(mode)
+    raise ValueError(f"Hashcat mode {requested} is not available in this build")
+
+
+def _john_labels(catalog: str) -> set[str]:
+    if not catalog.strip():
+        raise ValueError("John returned an empty format catalog")
+    if not re.fullmatch(r"[A-Za-z0-9_+.,\s-]+", catalog):
+        raise ValueError("John returned an unreadable format catalog")
+    return {token.casefold() for token in re.findall(r"[A-Za-z0-9_+.-]+", catalog)}
+
+
+def _validate_john_format(binary: str, format_name: str) -> None:
+    available = _john_labels(_backend_catalog([binary, "--list=formats"], "John formats"))
+    requested = [part.strip().casefold() for part in format_name.split(",")]
+    for part in requested:
+        if part and any(fnmatchcase(candidate, part) for candidate in available - {"dynamic_n"}):
+            continue
+        # The unfiltered Jumbo list may show only "dynamic_n". A targeted listing
+        # validates that this particular built-in or user-defined format exists.
+        if re.fullmatch(r"dynamic_[0-9]{1,6}", part):
+            filtered = _backend_catalog([binary, "--list=formats", f"--format={part}"], "John formats")
+            if part in _john_labels(filtered):
+                continue
+        raise ValueError(f"John format '{_terminal_text(format_name)}' is not available in this build")
 
 
 @app.command()
@@ -204,17 +256,26 @@ def crack(
         raise typer.BadParameter("toolname must be 'hashcat' or 'john'")
     if mask and toolname and toolname != "hashcat":
         raise typer.BadParameter("--mask is supported only with hashcat")
+    if (rules or john_format) and (mask or hashcat_mode is not None):
+        raise typer.BadParameter("Choose options for one backend")
+    if hashcat_mode is not None and toolname == "john":
+        raise typer.BadParameter("--hashcat-mode is supported only with hashcat")
+    if john_format and toolname == "hashcat":
+        raise typer.BadParameter("--john-format is supported only with john")
     if rules and toolname and toolname != "john":
         raise typer.BadParameter("--rules is supported only with john")
 
-    cfg = load_config()
+    try:
+        cfg = load_config()
+    except (ValueError, OSError) as exc:
+        raise typer.BadParameter("Could not load SmartCrack configuration") from exc
     selected_wordlist = wordlist or cfg.get("default_wordlist")
     if not selected_wordlist and not mask:
         for candidate in (Path("wordlist_sample.txt"), Path(__file__).parent.parent / "wordlist_sample.txt",
                           Path("/usr/share/wordlists/rockyou.txt"), Path("/usr/share/john/password.lst")):
             if candidate.is_file():
                 selected_wordlist = str(candidate)
-                console.print(f"Using detected wordlist: {selected_wordlist}", markup=False)
+                console.print("Using detected wordlist:", _terminal_text(selected_wordlist), markup=False)
                 break
         if not selected_wordlist:
             selected_wordlist = typer.prompt("Enter path to wordlist (or press Enter to cancel)", default="").strip()
@@ -226,7 +287,10 @@ def crack(
     temp_hash_file: str | None = None
     try:
         hash_input, hash_value, temp_hash_file = _prepare_hash_input(target, detection)
-        candidates = identify_hash(hash_value, selected_wordlist or "wordlist.txt")
+        candidate_input = _identification_lines(target, None)[0] if detection.input_path is None else hash_value
+        candidates = identify_hash(candidate_input, selected_wordlist or "wordlist.txt")
+        if not candidates and candidate_input != hash_value:
+            candidates = identify_hash(hash_value, selected_wordlist or "wordlist.txt")
         top = candidates[0] if candidates else None
         if not toolname:
             has_hashcat, has_john = which("hashcat"), which("john")
@@ -253,7 +317,9 @@ def crack(
                 raise typer.BadParameter(
                     "No unambiguous hashcat mode detected. Use --hashcat-mode with a verified mode."
                 )
-            command = [binary, "-m", str(mode), "-a", "3" if mask else "0", hash_input]
+            alternate = top.hashcat_alternate_mode if top and hashcat_mode is None else None
+            mode = _validate_hashcat_mode(binary, mode, alternate)
+            command = [binary, "-m", str(mode), "-a", "3" if mask else "0", "--", hash_input]
             if mask:
                 command.append(mask)
             elif selected_wordlist:
@@ -262,6 +328,8 @@ def crack(
             fmt = john_format or (top.john_format if top else None)
             if fmt:
                 _validate_john_format(binary, fmt)
+            elif top is not None:
+                raise typer.BadParameter("No John format mapped for this candidate; specify --john-format if appropriate")
             command = [binary, f"--wordlist={selected_wordlist}", hash_input]
             if fmt:
                 command.insert(1, f"--format={fmt}")
@@ -272,26 +340,26 @@ def crack(
                 else:
                     command.insert(1, f"--rules={rules}")
 
-        console.print(f"[bold]Running:[/bold] {' '.join(command)}", markup=False, highlight=False)
+        if len(candidates) > 1 and hashcat_mode is None and not john_format:
+            console.print("Multiple possible formats. Review the selected mode or format before relying on results.")
+        console.print(f"Running {toolname}.")
         result = run_command(command, timeout=cfg.get("timeout_seconds", 3600))
         if result.stdout:
-            console.print(result.stdout, markup=False, highlight=False, end="")
+            console.print(_terminal_text(result.stdout), markup=False, highlight=False, end="")
         if result.stderr:
-            console.print(result.stderr, markup=False, highlight=False, end="")
+            console.print(_terminal_text(result.stderr), markup=False, highlight=False, end="")
         if result.code == -1:
             raise typer.Exit(code=2)
         if result.code != 0:
             raise typer.Exit(code=result.code if result.code > 0 else 1)
 
-        if selected_wordlist:
+        if selected_wordlist and not mask:
             set_default_wordlist(selected_wordlist)
         session_dir = Path(cfg.get("session_dir", Path.home() / ".smartcrack" / "sessions")).expanduser()
         write_session({
-            "target": target,
             "tool": toolname,
             "detected_kind": detection.kind,
-            "hash_candidates": [candidate.__dict__ for candidate in candidates],
-            "command": command,
+            "hash_candidates": [candidate.name for candidate in candidates],
             "return_code": result.code,
         }, session_dir=session_dir)
     except (OSError, ValueError) as exc:

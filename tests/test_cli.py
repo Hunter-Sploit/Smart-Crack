@@ -118,7 +118,10 @@ class TestIdentifier:
         names = [c.name for c in candidates]
         assert "MySQL 4.1/MySQL 5" in names
         mysql = next(c for c in candidates if c.name == "MySQL 4.1/MySQL 5")
-        assert mysql.hashcat_mode == 300
+        assert mysql.hashcat_mode is None
+        assert mysql.john_format == "mysql-sha1"
+        bare = identify_hash("2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19")
+        assert any(c.hashcat_mode == 300 and c.john_format is None for c in bare)
 
     def test_salted_md5(self):
         from smartcrack.identifiers.hash_identifier import identify_hash

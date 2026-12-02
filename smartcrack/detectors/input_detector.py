@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
+from smartcrack.identifiers.hash_identifier import looks_like_jwt
 from smartcrack.models import DetectionResult
 
 MAX_DETECTION_SAMPLE_BYTES = 64 * 1024
@@ -30,7 +31,8 @@ RAW_HASH_PREFIX_HINTS = {
     "$1$": "md5crypt",
     "$pdf$": "pdf-hash",
     "$zip2$": "zip-hash",
-    "$rar$": "rar-hash",
+    "$rar5$": "rar-hash",
+    "$RAR3$": "rar-hash",
     "$7z$": "7z-hash",
     "$office$": "office-hash",
     "$oldoffice$": "office-hash",
@@ -45,7 +47,7 @@ RAW_HASH_PREFIX_HINTS = {
     "$argon2d$": "argon2",
     "$8$": "cisco8",
     "$9$": "cisco9",
-    "$ssh$": "ssh",
+    "$sshng$": "ssh-hash",
     "pbkdf2_sha256$": "django-pbkdf2",
 }
 
@@ -125,9 +127,7 @@ def detect_input(target: str) -> DetectionResult:
     if len(target) in {32, 40, 56, 64, 96, 128} and all(c in "0123456789abcdefABCDEF" for c in target):
         return DetectionResult(input_path=None, kind="raw_hash", confidence=0.80, reasons=["hex digest heuristic"])
 
-    if target.count(".") == 2 and len(target.split(".")) == 3:
-        parts = target.split(".")
-        if all(c.isalnum() or c in "-_" for part in parts for c in part):
-            return DetectionResult(input_path=None, kind="raw_hash", confidence=0.65, reasons=["JWT token shape"])
+    if looks_like_jwt(target):
+        return DetectionResult(input_path=None, kind="raw_hash", confidence=0.65, reasons=["JWT token shape"])
 
     return DetectionResult(input_path=None, kind="unknown", confidence=0.10, reasons=["no heuristic matched"])

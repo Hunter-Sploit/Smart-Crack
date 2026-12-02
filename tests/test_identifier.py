@@ -62,7 +62,10 @@ class TestHashIdentifier:
         names = [c.name for c in candidates]
         assert "MySQL 4.1/MySQL 5" in names
         mysql = next(c for c in candidates if c.name == "MySQL 4.1/MySQL 5")
-        assert mysql.hashcat_mode == 300
+        assert mysql.hashcat_mode is None
+        assert mysql.john_format == "mysql-sha1"
+        bare = identify_hash("2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19")
+        assert any(c.hashcat_mode == 300 and c.john_format is None for c in bare)
 
     def test_salted_md5(self):
         candidates = identify_hash("6a204bd8bce90f2a3a9e90a6e47213f8:abc")
@@ -80,7 +83,7 @@ class TestHashIdentifier:
         assert "vBulletin <3.8.5" not in names
         ipb = next(c for c in candidates if c.name == "IPB/MyBB")
         assert ipb.hashcat_mode == 2811
-        assert ipb.john_format == "ipb2"
+        assert ipb.john_format is None
 
     def test_sha256_crypt(self):
         candidates = identify_hash("$5$salt$eGSigWJlPyHPltF4wY2i7kcD/dANpwKG7hOPOjYL7B5")
@@ -93,12 +96,12 @@ class TestHashIdentifier:
         oracle_s = identify_hash("ac5f1e62d21fd0529428b84d42e8955b04966703:38445748184477378130")
         assert oracle_s[0].name == "Oracle 11g S type"
         assert oracle_s[0].hashcat_mode == 112
-        assert oracle_s[0].john_format == "oracle11"
+        assert oracle_s[0].john_format is None
 
         oracle_h = identify_hash("7A963A529D2E3229:3682427524")
         assert oracle_h[0].name == "Oracle H type"
         assert oracle_h[0].hashcat_mode == 3100
-        assert oracle_h[0].john_format == "oracle"
+        assert oracle_h[0].john_format is None
 
     def test_legacy_oracle_is_not_mapped_to_wrong_hashcat_mode(self):
         candidates = identify_hash("5FDAB69F543563582BA57894FE1C1361FB8ED57B903603F2C52ED1B4D642")
@@ -131,7 +134,7 @@ class TestHashIdentifier:
         assert any("user: admin" in c.notes for c in candidates)
 
     def test_shadow_file_format(self):
-        line = "root:$6$rounds=5000$usesomesillystri$D4IrlXatmP7rx3v3mqhkRfQu3VcQMgcEiDAFiIgX73QuIxFTO79SRK+nm.FDKEt0WBj6D61MszIDZuvApdqs71:15323:0:99999:7:::"
+        line = "root:$6$rounds=5000$usesomesillystri$D4IrlXatmP7rx3v3mqhkRfQu3VcQMgcEiDAFiIgX73QuIxFTO79SRK.nm.FDKEt0WBj6D61MszIDZuvApdqs71:15323:0:99999:7:::"
         candidates = identify_hash(line)
         names = [c.name for c in candidates]
         assert "sha512crypt" in names
@@ -150,7 +153,7 @@ class TestHashIdentifier:
         names = [c.name for c in candidates]
         assert "Argon2" in names
         argon2 = next(c for c in candidates if c.name == "Argon2")
-        assert argon2.hashcat_mode == 7300
+        assert argon2.hashcat_mode == 34000
         assert argon2.john_format == "argon2"
 
     def test_quotes_and_comments_stripping(self):
