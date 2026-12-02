@@ -1,300 +1,64 @@
 # SmartCrack
 
-SmartCrack identifies password hash types and gives you ready-to-use `hashcat` and `john` commands. It supports 70+ hash formats and uses confidence scoring to rank candidates.
+SmartCrack is a Linux CLI for identifying likely password-hash formats and running Hashcat or John the Ripper against CTF fixtures or data you are authorized to audit. It can also extract hash records from supported encrypted files using John helpers.
 
-> **Authorized use only.** Run this tool only on systems you own or have explicit permission to audit.
+## Install on Linux
 
-## Quick Start
-
-> 📘 For a full step-by-step walkthrough, see the [Getting Started Guide](GETTING_STARTED.md).
+You need Git, Python 3.10 or later, and Python's `venv` module. On Ubuntu, install `git`, `python3`, and `python3-venv` if needed.
 
 ```bash
-# 1. Clone repository
 git clone https://github.com/Hunter-Sploit/Smart-Crack.git
 cd Smart-Crack
-
-# 2. Automated Install (Linux / macOS)
 ./install.sh
 source .venv/bin/activate
-
-# Windows: run install.bat or .\install.ps1
-
-# 3. Identify a hash (single hash, file, or credential dump)
-smartcrack identify '$2b$12$Yzk7dXbKj.0.EKjEpqgvN.8EhY2x3QUBgLhK5E1V0sJl1p7qFRx3u'
-
-# 4. Crack automatically (auto-selects tool and wordlist)
-smartcrack crack example_hashes.txt
+smartcrack doctor
 ```
 
-*Or run directly without activating the virtual environment:*
-```bash
-./run.sh identify example_hashes.txt
-./run.sh crack example_hashes.txt
-```
+Identification works without external tools. For CPU runs with Hashcat on Ubuntu, install `hashcat`, `pocl-opencl-icd`, and `clinfo`. For John runs, install [John the Ripper Jumbo](https://www.openwall.com/john/) and check `john --list=formats`. Distribution packages named `john` can lack Jumbo formats, progress options, and extractors.
 
-## Features
+The installer uses an editable install. In an existing virtual environment, use `python -m pip install .` for a regular install or `python -m pip uninstall smartcrack` to remove it. From the checkout you can also run `./run.sh` without activating the environment. The optional Docker image includes CPU OpenCL and Debian's packaged John.
 
-- **Hash identification (80+ types)** - MD5, SHA1, SHA256, bcrypt, Argon2, NTLM, sha512crypt, Kerberos, Cisco, and more
-- **Structured format extraction** - Automatically parses Linux `/etc/shadow`, Windows pwdump/SAM dumps, and `user:hash` formats
-- **Ready-to-run commands** - Copy/paste exact `hashcat` and `john` commands generated for every candidate
-- **Zero-friction cracking** - Auto-detects tool (`hashcat` or `john`) and wordlist (`wordlist_sample.txt` or `rockyou.txt`) if omitted
-- **Interactive fallback** - Prompts politely if input is omitted rather than erroring out
-- **1-Click Installers** - Quick setup scripts (`install.sh`, `install.bat`, `install.ps1`) for Linux, macOS, and Windows
-- **Direct CLI entrypoint** - Run `smartcrack` anywhere inside the environment
-- **Safe execution** - Non-shell subprocess execution preventing injection vulnerabilities
-- **Persistent configuration** - Default wordlist and settings saved to `~/.smartcrack/config.json`
-
-## Supported Hash Types (80+)
-
-| Type | Hashcat Mode | John Format |
-|------|--------------|-------------|
-| MD5 | 0 | raw-md5 |
-| SHA1 | 100 | raw-sha1 |
-| SHA256 | 1400 | raw-sha256 |
-| SHA512 | 1700 | raw-sha512 |
-| SHA-384 / SHA-224 | 10800 / 1400 | raw-sha384 / raw-sha224 |
-| bcrypt | 3200 | bcrypt |
-| Argon2 (id/i/d) | 7300 | argon2 |
-| NTLM / NTLMv2 | 1000 / 5600 | nt / netntlmv2 |
-| sha512crypt | 1800 | sha512crypt |
-| sha256crypt | 7400 | sha256crypt |
-| md5crypt | 500 | md5crypt |
-| MySQL 5.7+ | 7401 | mysql-sha1 |
-| Kerberos (AS-REP / TGS) | 18200 / 13100 | krb5asrep / krb5 |
-| Cisco Type 8 / 9 | 9200 / 9300 | cisco8 / cisco9 |
-| WPA-PBKDF2 | 2500 | wpapsk |
-| ...and 60+ more | | |
-
-Patterns are defined in `smartcrack/identifiers/patterns.json` - easy to extend.
-
-## Installation
-
-### 1-Click Automated Setup
-- **Linux / macOS**:
-  ```bash
-  ./install.sh
-  source .venv/bin/activate
-  ```
-- **Windows**:
-  ```cmd
-  install.bat
-  .venv\Scripts\activate
-  ```
-
-### Manual Setup
-```bash
-git clone https://github.com/Hunter-Sploit/Smart-Crack.git
-cd Smart-Crack
-python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
-pip install -e .
-
-# Ubuntu/Debian Cracking Backends
-sudo apt-get install hashcat john john-data
-```
-
-## Usage
-
-### 1. Identify Hashes
+## Identify hashes
 
 ```bash
-# Single hash (wrap in quotes if it contains '$')
-smartcrack identify '$2b$12$Yzk7dXbKj.0.EKjEpqgvN.8EhY2x3QUBgLhK5E1V0sJl1p7qFRx3u'
-
-# Credential dump line (/etc/shadow, pwdump, or user:hash)
-smartcrack identify 'root:$6$rounds=5000$salt$hash:18000:0:99999:7:::'
-smartcrack identify 'admin:5f4dcc3b5aa765d61d8327deb882cf99'
-
-# Multiple hashes from file
-smartcrack identify hashes.txt
-
-# JSON output for scripting
-smartcrack identify hashes.txt --json
-
-# Interactive mode (prompts for hash)
-smartcrack identify
+smartcrack identify '5f4dcc3b5aa765d61d8327deb882cf99'
+smartcrack identify example_hashes.txt --limit 5 --json
 ```
 
-### 2. Crack Hashes
+Identification accepts single hashes, UTF-8 text files, and common credential layouts such as `user:hash`, shadow, and pwdump. Candidates include raw digests, bcrypt and crypt variants, LDAP, application-specific formats, and tagged extractor records. See the [registry audit](docs/registry-audit.md) for format variants and backend mappings.
+
+Scores rank candidates. Verify the format before choosing an algorithm, especially for raw digests that share a length. Quote inputs containing `$` to preserve them in the shell. `identify` reports up to 50 records by default and accepts `--limit` from 1 to 200. Truncation is reported on stderr. Credential records such as NetNTLMv2 and Kerberos use redacted previews. Other hash previews can still contain sensitive data.
+
+## Run a backend
+
+Try this synthetic MD5 fixture from the checkout:
 
 ```bash
-# Automatic (infers format, detects installed tool, uses default or detected wordlist)
-smartcrack crack example_hashes.txt
-
-# Explicit tool choice
-smartcrack crack -t hashcat -w wordlist_sample.txt example_hashes.txt
-smartcrack crack -t john -w wordlist_sample.txt example_hashes.txt
-
-# Brute-force mask attack (Hashcat)
-smartcrack crack -m 0 --mask '?d?d?d?d' hash.txt
+smartcrack crack --dry-run -t hashcat -m 0 -w wordlist_sample.txt 5f4dcc3b5aa765d61d8327deb882cf99
+smartcrack crack -t hashcat -m 0 -w wordlist_sample.txt 5f4dcc3b5aa765d61d8327deb882cf99
+smartcrack crack -t john -f raw-md5 -w wordlist_sample.txt 5f4dcc3b5aa765d61d8327deb882cf99
 ```
 
-# Override hashcat mode if needed
-python -m smartcrack crack --toolname hashcat --hashcat-mode 0 --wordlist rockyou.txt hash.txt
+- `-t` or `--toolname` selects Hashcat or John. Omit it for automatic backend selection.
+- `-m` or `--hashcat-mode` and `-f` or `--john-format` select a verified format. Interactive runs can prompt when several candidates are available. Non-interactive runs require an explicit selector when ambiguous.
+- `-w` or `--wordlist` selects a dictionary. For a Hashcat mask, use `--mask` and omit `--wordlist`. John accepts `--rules` with a rules section name or a John config file.
+- `--dry-run` previews the first record without running the workload, extracting an archive, or saving settings or a session.
 
-# Override john format
-python -m smartcrack crack --toolname john --john-format raw-md5 --wordlist rockyou.txt hash.txt
+For encrypted ZIP, RAR, 7z, PDF, Office, or SSH key files, pass the file path to `crack`. Supported variants depend on the helper and installed backend. `smartcrack doctor --json` reports available helpers and backends. If `office2john` reports missing `olefile`, install it in the Python environment used by that helper.
 
-# Use saved wordlist
-python -m smartcrack crack --toolname hashcat hash.txt
-
-# Brute-force mask attack (hashcat only)
-python -m smartcrack crack --toolname hashcat --mask '?a?a?a?a?a?a' hash.txt
-
-# Use rules file (john only)
-python -m smartcrack crack --toolname john --rules /path/to/rules.txt --wordlist rockyou.txt hash.txt
-```
-
-| Option | Required | Description |
-|--------|----------|-------------|
-| `--toolname`, `-t` | Yes | `hashcat` or `john` |
-| `--wordlist`, `-w` | Yes* | Wordlist path (uses saved default if omitted) |
-| `--hashcat-mode`, `-m` | No | Override auto-detected hashcat mode |
-| `--john-format`, `-f` | No | Override auto-detected john format |
-| `--mask` | No | Hashcat mask for brute-force |
-| `--rules` | No | Rules file path (john only) |
-
-*Required unless `--mask` is used.
-
-## Architecture
-
-```
-smartcrack/
-├── cli.py                      # Typer + Rich CLI (identify, config, crack)
-├── models.py                   # Shared dataclasses
-├── __main__.py                 # Entry point
-├── config/
-│   ├── settings.py            # Pydantic Settings
-│   ├── legacy.py              # JSON migration
-│   └── store.py               # Compatibility wrappers
-├── detectors/
-│   └── input_detector.py      # Magic bytes + prefix detection
-├── extractors/
-│   └── john_extractors.py     # Hash extraction via john tools
-├── identifiers/
-│   ├── hash_identifier.py     # Pattern-based identification
-│   └── patterns.json          # 70+ regex patterns with metadata
-├── sessions/
-│   └── store.py               # Session logging (JSONL)
-├── utils/
-│   └── subprocess_safe.py     # Secure subprocess handling
-└── tests/
-    ├── test_identifier.py
-    └── test_cli.py
-```
-
-Data flow:
-```
-User Input → Identify → [shows candidates + commands]
-                     ↓
-               Crack (manual)
-                     ↓
-          Internal identify → Auto-detect mode/format
-                     ↓
-          Build command → Execute hashcat/john
-                     ↓
-          Log session → Stream output
-```
-
-## Testing
-
-```bash
-# All tests
-python -m pytest tests/ -v
-
-# Identifier tests
-python -m pytest tests/test_identifier.py -v
-
-# Config/CLI tests
-python -m pytest tests/test_cli.py -v
-
-# Type checking
-python -m mypy smartcrack
-
-# Linting
-python -m ruff check smartcrack
-```
-
-Test files included:
-- `example_hashes.txt` - Sample hashes (MD5, SHA1, SHA256, bcrypt, NTLM, etc.)
-- `wordlist_sample.txt` - 50 common passwords for testing
+Progress and final outcomes go to stderr. Ctrl+C cancels the backend process group. SmartCrack also stops runs on timeout or output overflow and cleans temporary inputs and recovery files. It omits backend arguments, raw diagnostics, and plaintext recoveries from its output. Backends still use their own potfiles. Use the backend's explicit `--show` command with authorized input to view recoveries.
 
 ## Configuration
 
-Stored at `~/.smartcrack/config.json`:
+Use `smartcrack config --wordlist "$PWD/wordlist_sample.txt"` to save a default wordlist, `smartcrack config --show` to inspect settings, and `smartcrack config --reset` to restore defaults. Saved settings live in `~/.smartcrack/config.json`. For environment settings such as `SMARTCRACK_TIMEOUT_SECONDS`, see [.env.example](.env.example).
 
-```json
-{
-  "default_wordlist": "/path/to/rockyou.txt",
-  "wordlists": ["/path/to/rockyou.txt", "/other/list.txt"],
-  "preferred_tool": null,
-  "timeout_seconds": 3600,
-  "session_dir": "~/.smartcrack/sessions"
-}
-```
+New summaries in `~/.smartcrack/sessions` contain metadata only. Legacy summaries may contain sensitive values. The CLI leaves those files in place.
 
-Environment variables (prefix `SMARTCRACK_`):
-```bash
-export SMARTCRACK_DEFAULT_WORDLIST=/path/to/wordlist.txt
-export SMARTCRACK_TIMEOUT_SECONDS=7200
-```
+## Limits
 
-## Troubleshooting
+- Use one confirmed format per batch. SmartCrack skips blank lines and full-line comments, normalizes credential records, and deduplicates payloads. Automatic routing checks up to 200 unique records. A verified override applies to the entire batch.
+- Text scans are capped at 16 MiB and 1 MiB per line. Backend preparation also caps batches at 100,000 records. File-backed RAR3 and John PKZIP payloads are unsupported. AES ZIP file references are accepted only from the helper processing the original archive and must fit the 1 MiB inline payload limit.
+- Live execution targets Linux. Ubuntu 24.04 CPU runs were validated with Hashcat 6.2.6 and John Jumbo. Debian container validation covered installation, identification, and diagnostics. RAR extraction has mock coverage. Kali, Windows, macOS, and GPU execution remain unverified.
+- SmartCrack has no resume or distributed execution commands. John may report completion without enough evidence to confirm recovery.
 
-| Issue | Fix |
-|-------|-----|
-| `hashcat: command not found` | Install: `sudo apt-get install hashcat` |
-| `john: command not found` | Install: `sudo apt-get install john` |
-| Hash not identified | Check format; try `--json` for raw output |
-| Crack finds nothing | Larger wordlist or different mask |
-| Permission denied on config | Ensure `~/.smartcrack/` exists |
-| Oracle hash not detected | Must be 48-60 hex chars |
-
-## Roadmap / Limitations
-
-**Current limits:**
-- Basic extractor coverage (PDF, ZIP, RAR, 7z, Office, SSH)
-- Pattern-based identification only (no ML)
-- No distributed cracking
-- No resume for interrupted cracks (session logging only)
-
-**Planned:**
-- Resume from session
-- Progress reporting for long cracks
-- Plugin system for custom extractors/identifiers
-- More archive format support
-
-## Contributing
-
-Contributions welcome:
-
-1. **New Extractors** - More archive formats
-2. **Hash Types** - Extend `patterns.json`
-3. **Performance** - Optimize for large hash lists
-4. **Documentation** - Examples and guides
-5. **Tests** - Integration tests with mocked backends
-
-## License
-
-MIT - See LICENSE file.
-
-## Legal Disclaimer
-
-This tool is for **authorized security testing and education only**. Unauthorized access to computer systems is illegal. You are responsible for:
-- Obtaining proper authorization
-- Complying with applicable laws
-- Using this tool ethically
-- Respecting privacy and security
-
-The developers assume no liability for misuse or damage.
-
-## Support
-
-- Open a GitHub Issue
-- Check existing issues first
-- Provide detailed error messages and reproduction steps
-
----
-
-**SmartCrack** - Identify hashes, crack responsibly.
+See [Getting started](GETTING_STARTED.md) for a checkout walkthrough and [AGENTS.md](AGENTS.md) for development checks.
