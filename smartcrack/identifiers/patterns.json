@@ -243,8 +243,8 @@
   },
   {
     "pattern": "^\\*[A-F0-9]{40}$",
-    "name": "MySQL 5.7+",
-    "hashcat_mode": 7401,
+    "name": "MySQL 4.1/MySQL 5",
+    "hashcat_mode": 300,
     "john_format": "mysql-sha1",
     "priority": 90,
     "metadata": {
@@ -275,9 +275,9 @@
     }
   },
   {
-    "pattern": "^[A-F0-9]{60,}$",
-    "name": "Oracle 10g/11g",
-    "hashcat_mode": 3100,
+    "pattern": "^[A-Fa-f0-9]{60}$",
+    "name": "Oracle 11g (legacy)",
+    "hashcat_mode": null,
     "john_format": "oracle11",
     "priority": 90,
     "metadata": {
@@ -497,7 +497,7 @@
     }
   },
   {
-    "pattern": "^[a-fA-F0-9]{32}:[A-Fa-f0-9]{32}$",
+    "pattern": "^[^:\\r\\n]+::[^:\\r\\n]*:[A-Fa-f0-9]{16}:[A-Fa-f0-9]{32}:[A-Fa-f0-9]+$",
     "name": "NTLMv2",
     "hashcat_mode": 5600,
     "john_format": "netntlmv2",
@@ -508,55 +508,88 @@
     }
   },
   {
-    "pattern": "^[a-fA-F0-9]{32}:[^:]{1,}$",
-    "name": "MD5 (salted)",
-    "hashcat_mode": 10,
-    "john_format": "md5-salted",
-    "priority": 85,
+    "pattern": "^[a-fA-F0-9]{40}:[0-9]{1,20}$",
+    "name": "Oracle 11g S type",
+    "hashcat_mode": 112,
+    "john_format": "oracle11",
+    "priority": 100,
+    "metadata": {
+      "type": "database",
+      "context": "oracle"
+    }
+  },
+  {
+    "pattern": "^[a-fA-F0-9]{16}:[0-9]{1,20}$",
+    "name": "Oracle H type",
+    "hashcat_mode": 3100,
+    "john_format": "oracle",
+    "priority": 100,
+    "metadata": {
+      "type": "database",
+      "context": "oracle"
+    }
+  },
+  {
+    "pattern": "^[a-fA-F0-9]{32}:[^:]+$",
+    "name": "MD5 with salt (variant unknown)",
+    "hashcat_mode": null,
+    "john_format": null,
+    "priority": 55,
     "metadata": {
       "type": "salted",
       "context": "generic"
     }
   },
   {
-    "pattern": "^[a-fA-F0-9]{40}:[^:]{1,}$",
-    "name": "SHA1 (salted)",
-    "hashcat_mode": 110,
-    "john_format": "sha1-salted",
-    "priority": 85,
+    "pattern": "^[a-fA-F0-9]{40}:[^:]+$",
+    "name": "SHA1 with salt (variant unknown)",
+    "hashcat_mode": null,
+    "john_format": null,
+    "priority": 55,
     "metadata": {
       "type": "salted",
       "context": "generic"
     }
   },
   {
-    "pattern": "^[a-fA-F0-9]{64}:[^:]{1,}$",
-    "name": "SHA256 (salted)",
-    "hashcat_mode": 1410,
-    "john_format": "sha256-salted",
-    "priority": 85,
+    "pattern": "^[a-fA-F0-9]{64}:[^:]+$",
+    "name": "SHA256 with salt (variant unknown)",
+    "hashcat_mode": null,
+    "john_format": null,
+    "priority": 55,
     "metadata": {
       "type": "salted",
       "context": "generic"
     }
   },
   {
-    "pattern": "^[a-fA-F0-9]{128}:[^:]{1,}$",
-    "name": "SHA512 (salted)",
-    "hashcat_mode": 1710,
-    "john_format": "sha512-salted",
-    "priority": 85,
+    "pattern": "^[a-fA-F0-9]{128}:[^:]+$",
+    "name": "SHA512 with salt (variant unknown)",
+    "hashcat_mode": null,
+    "john_format": null,
+    "priority": 55,
     "metadata": {
       "type": "salted",
       "context": "generic"
     }
   },
   {
-    "pattern": "^[a-fA-F0-9]{32}:[^:]{3,}$",
-    "name": "vBulletin",
+    "pattern": "^[a-fA-F0-9]{32}:[^:]{3}$",
+    "name": "vBulletin <3.8.5",
     "hashcat_mode": 2611,
     "john_format": "vbulletin",
-    "priority": 85,
+    "priority": 95,
+    "metadata": {
+      "type": "salted",
+      "context": "vbulletin"
+    }
+  },
+  {
+    "pattern": "^[a-fA-F0-9]{32}:[0-9]{30}$",
+    "name": "vBulletin >=3.8.5",
+    "hashcat_mode": 2711,
+    "john_format": "vbulletin",
+    "priority": 95,
     "metadata": {
       "type": "salted",
       "context": "vbulletin"
@@ -566,22 +599,11 @@
     "pattern": "^[a-fA-F0-9]{32}:[^:]{5}$",
     "name": "IPB/MyBB",
     "hashcat_mode": 2811,
-    "john_format": "ipb",
-    "priority": 85,
+    "john_format": "ipb2",
+    "priority": 95,
     "metadata": {
       "type": "salted",
       "context": "ipb"
-    }
-  },
-  {
-    "pattern": "^[A-F0-9]{48,60}$",
-    "name": "Oracle 10g/11g",
-    "hashcat_mode": 3100,
-    "john_format": "oracle11",
-    "priority": 90,
-    "metadata": {
-      "type": "database",
-      "context": "oracle"
     }
   },
   {

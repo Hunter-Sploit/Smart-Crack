@@ -4,22 +4,22 @@ from pathlib import Path
 
 from smartcrack.models import DetectionResult
 
+MAX_DETECTION_SAMPLE_BYTES = 64 * 1024
+
 MAGIC_SIGNATURES: dict[bytes, str] = {
     b"%PDF": "pdf",
-    b"PK\x03\x04": "zip",
+    b"Rar!\x1a\x07\x01\x00": "rar",
     b"Rar!\x1a\x07\x00": "rar",
     b"7z\xbc\xaf\x27\x1c": "7z",
     # OLE Compound Document (old Office .doc, .xls, .ppt)
     b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1": "office",
-    # OpenSSH private key (new format)
+    # OpenSSH and PEM private key headers
     b"-----BEGIN OPENSSH PRIVATE KEY-----": "ssh",
-    # PEM format RSA/DSA/EC private keys
     b"-----BEGIN RSA PRIVATE KEY-----": "ssh",
     b"-----BEGIN DSA PRIVATE KEY-----": "ssh",
     b"-----BEGIN EC PRIVATE KEY-----": "ssh",
     b"-----BEGIN PRIVATE KEY-----": "ssh",
 }
-
 
 RAW_HASH_PREFIX_HINTS = {
     "$2a$": "bcrypt",
@@ -51,72 +51,83 @@ RAW_HASH_PREFIX_HINTS = {
 
 
 def detect_input(target: str) -> DetectionResult:
-    p = Path(target)
-    if p.exists() and p.is_file():
-        # Read enough bytes to cover all magic signatures (SSH keys are ~36 bytes)
-        data = p.read_bytes()[:64]
-        for sig, kind in MAGIC_SIGNATURES.items():
-            if data.startswith(sig):
-                return DetectionResult(input_path=p, kind=kind, confidence=0.98, reasons=[f"magic bytes matched {kind}"])
+    """Detect file containers using bounded reads, or classify a raw hash string."""
+    path = Path(target)
+    try:
+        is_file = path.is_file()
+    except OSError:
+        is_file = False
 
-        # Check for newer Office formats (.docx, .xlsx, .pptx) - these are ZIP-based
-        if data.startswith(b"PK\x03\x04"):
-            try:
-                content = p.read_bytes()[:5000]
-                if b"[Content_Types].xml" in content and (b"word/" in content or b"xl/" in content or b"ppt/" in content):
-                    return DetectionResult(input_path=p, kind="office", confidence=0.90, reasons=["ZIP structure matches Office Open XML"])
-            except (OSError, UnicodeDecodeError):
-                pass
-
-        # Check for SSH private key in text form
+    if is_file:
         try:
-            content_sample = p.read_text(errors="ignore")[:5000]
-            if content_sample.lstrip().startswith("-----BEGIN") and "PRIVATE KEY" in content_sample:
-                return DetectionResult(input_path=p, kind="ssh", confidence=0.95, reasons=["PEM private key detected"])
+            with path.open("rb") as stream:
+                sample = stream.read(MAX_DETECTION_SAMPLE_BYTES)
+        except OSError as exc:
+            return DetectionResult(
+                input_path=path,
+                kind="unreadable_file",
+                confidence=0.0,
+                reasons=[f"could not read input file: {exc}"]
+            )
 
-            # Check for text files containing hashes or credential dumps
-            lines = [
-                ln.strip()
-                for ln in content_sample.splitlines()
-                if ln.strip() and not ln.strip().startswith(("#", "//", ";"))
-            ]
-            if lines:
-                is_dump = any(":" in ln for ln in lines)
-                kind = "hash_dump" if is_dump else "hash_list"
+        # Office Open XML files are ZIP containers. Inspect this signature before
+        # the general ZIP fallback so the office extractor can be selected.
+        if sample.startswith(b"PK\x03\x04"):
+            if b"[Content_Types].xml" in sample and any(
+                item in sample for item in (b"word/", b"xl/", b"ppt/")
+            ):
                 return DetectionResult(
-                    input_path=p,
-                    kind=kind,
-                    confidence=0.85,
-                    reasons=[f"text file containing {'credential dump' if is_dump else 'hash list'}"],
+                    input_path=path,
+                    kind="office",
+                    confidence=0.90,
+                    reasons=["ZIP structure resembles Office Open XML"]
                 )
-        except (OSError, UnicodeDecodeError):
-            pass
+            return DetectionResult(
+                input_path=path,
+                kind="zip",
+                confidence=0.98,
+                reasons=["ZIP magic bytes matched"]
+            )
 
-        return DetectionResult(input_path=p, kind="file", confidence=0.40, reasons=["generic file"])
+        for signature, kind in MAGIC_SIGNATURES.items():
+            if sample.startswith(signature):
+                return DetectionResult(
+                    input_path=path,
+                    kind=kind,
+                    confidence=0.98,
+                    reasons=[f"magic bytes matched {kind}"]
+                )
 
-    clean_target = target.strip().strip('"').strip("'")
+        text = sample.decode("utf-8", errors="ignore")
+        if text.lstrip().startswith("-----BEGIN") and "PRIVATE KEY" in text:
+            return DetectionResult(
+                input_path=path,
+                kind="ssh",
+                confidence=0.95,
+                reasons=["PEM private key detected"]
+            )
+        lines = [line.strip() for line in text.splitlines()
+                 if line.strip() and not line.strip().startswith(("#", "//", ";"))]
+        if lines:
+            kind = "hash_dump" if any(":" in line for line in lines) else "hash_list"
+            return DetectionResult(input_path=path, kind=kind, confidence=0.85,
+                                   reasons=["text file containing hashes or credentials"])
+        return DetectionResult(input_path=path, kind="file", confidence=0.40, reasons=["generic file"])
 
-    # Raw string input - check hash prefixes
+    target = target.strip().strip('"').strip("'")
     for prefix, kind in RAW_HASH_PREFIX_HINTS.items():
-        if clean_target.startswith(prefix):
+        if target.startswith(prefix):
             return DetectionResult(input_path=None, kind="raw_hash", confidence=0.90, reasons=[f"prefix matched {kind}"])
 
-    # Check for PEM private key in raw string
-    if clean_target.lstrip().startswith("-----BEGIN") and "PRIVATE KEY" in clean_target:
-        return DetectionResult(input_path=None, kind="raw_hash", confidence=0.90, reasons=["PEM private key detected"])
+    if target.lstrip().startswith("-----BEGIN") and "PRIVATE KEY" in target:
+        return DetectionResult(input_path=None, kind="private_key", confidence=0.90, reasons=["PEM private key detected"])
 
-    # Credential dump string (e.g. root:$6$... or user:hash)
-    if ":" in clean_target and any(prefix in clean_target for prefix in ("$", ":")):
-        return DetectionResult(input_path=None, kind="raw_hash", confidence=0.85, reasons=["credential dump line"])
-
-    # Hex digest heuristic
-    if len(clean_target) in {32, 40, 64, 128} and all(c in "0123456789abcdefABCDEF" for c in clean_target):
+    if len(target) in {32, 40, 56, 64, 96, 128} and all(c in "0123456789abcdefABCDEF" for c in target):
         return DetectionResult(input_path=None, kind="raw_hash", confidence=0.80, reasons=["hex digest heuristic"])
 
-    # JWT token heuristic
-    if clean_target.count(".") == 2 and len(clean_target.split(".")) == 3:
-        parts = clean_target.split(".")
-        if all(c.isalnum() or c in "-_" for p in parts for c in p):
+    if target.count(".") == 2 and len(target.split(".")) == 3:
+        parts = target.split(".")
+        if all(c.isalnum() or c in "-_" for part in parts for c in part):
             return DetectionResult(input_path=None, kind="raw_hash", confidence=0.65, reasons=["JWT token shape"])
 
     return DetectionResult(input_path=None, kind="unknown", confidence=0.10, reasons=["no heuristic matched"])

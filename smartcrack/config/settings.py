@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import json
+import os
+import tempfile
 from pathlib import Path
 
-from pydantic import Field
+from pydantic import Field, ValidationError
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -42,20 +44,28 @@ def _load_or_migrate() -> Settings:
             return Settings(
                 default_wordlist=old.get("default_wordlist"),
                 wordlists=old.get("wordlists", []),
-                preferred_tool=old.get("preferred_backend"),
+                preferred_tool=old.get("preferred_tool", old.get("preferred_backend")),
                 timeout_seconds=old.get("timeout_seconds", 3600),
                 session_dir=old.get("session_dir", str(CONFIG_DIR / "sessions")),
             )
-        except (json.JSONDecodeError, OSError):
+        except (json.JSONDecodeError, OSError, TypeError, AttributeError, ValidationError):
             pass
     return Settings()
 
 
 def save_settings(settings: Settings) -> None:
     global _settings
-    _settings = settings
     CONFIG_DIR.mkdir(parents=True, exist_ok=True)
-    CONFIG_PATH.write_text(json.dumps(settings.model_dump(), indent=2))
+    fd, temp_name = tempfile.mkstemp(prefix="config-", suffix=".tmp", dir=CONFIG_DIR)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as stream:
+            json.dump(settings.model_dump(), stream, indent=2)
+            stream.write("\n")
+        os.replace(temp_name, CONFIG_PATH)
+        _settings = settings
+    except BaseException:
+        Path(temp_name).unlink(missing_ok=True)
+        raise
 
 
 def reset_settings() -> Settings:

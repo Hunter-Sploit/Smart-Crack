@@ -1,4 +1,5 @@
 import pytest
+
 from smartcrack.identifiers.hash_identifier import identify_hash
 
 
@@ -42,34 +43,68 @@ class TestHashIdentifier:
         assert "MD5" in names
         assert "NTLM" in names
 
+    def test_ntlmv2_uses_complete_netntlmv2_line(self):
+        line = (
+            "admin::N46iSNekpT:08ca45b7d7ea58ee:"
+            "88dcbe4446168966a153a0064958dac6:"
+            "5c7830315c7830310000000000000b45c67103d07d7b95acd12ffa11230e0000000052920b85"
+            "f78d013c31cdb3b92f5d765c783030"
+        )
+        candidates = identify_hash(line)
+        assert candidates[0].name == "NTLMv2"
+        assert candidates[0].hashcat_mode == 5600
+        assert candidates[0].john_format == "netntlmv2"
+        non_ntlmv2 = identify_hash("a" * 32 + ":" + "b" * 32)
+        assert all(candidate.name != "NTLMv2" for candidate in non_ntlmv2)
+
     def test_mysql(self):
         candidates = identify_hash("*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19")
         names = [c.name for c in candidates]
-        assert "MySQL 5.7+" in names
-        mysql = next(c for c in candidates if c.name == "MySQL 5.7+")
-        assert mysql.hashcat_mode == 7401
+        assert "MySQL 4.1/MySQL 5" in names
+        mysql = next(c for c in candidates if c.name == "MySQL 4.1/MySQL 5")
+        assert mysql.hashcat_mode == 300
 
     def test_salted_md5(self):
-        candidates = identify_hash("6a204bd8bce90f2a3a9e90a6e47213f8:salt")
+        candidates = identify_hash("6a204bd8bce90f2a3a9e90a6e47213f8:abc")
         names = [c.name for c in candidates]
-        assert "MD5 (salted)" in names
-        assert "vBulletin" in names
-        salted = next(c for c in candidates if c.name == "MD5 (salted)")
-        assert salted.hashcat_mode == 10
+        assert "MD5 with salt (variant unknown)" in names
+        assert "vBulletin <3.8.5" in names
+        salted = next(c for c in candidates if c.name == "MD5 with salt (variant unknown)")
+        assert salted.hashcat_mode is None
+        assert candidates[0].name == "vBulletin <3.8.5"
+
+    def test_ipb_salt_does_not_match_vbulletin(self):
+        candidates = identify_hash("6a204bd8bce90f2a3a9e90a6e47213f8:12345")
+        names = [candidate.name for candidate in candidates]
+        assert "IPB/MyBB" in names
+        assert "vBulletin <3.8.5" not in names
+        ipb = next(c for c in candidates if c.name == "IPB/MyBB")
+        assert ipb.hashcat_mode == 2811
+        assert ipb.john_format == "ipb2"
 
     def test_sha256_crypt(self):
-        candidates = identify_hash("$5$salt$eGSigWJlPyHPltF4wY2i7kcD/dANpwKG7hOPOjYL7B5:salt")
+        candidates = identify_hash("$5$salt$eGSigWJlPyHPltF4wY2i7kcD/dANpwKG7hOPOjYL7B5")
         names = [c.name for c in candidates]
         assert "sha256crypt" in names
         sha256crypt = next(c for c in candidates if c.name == "sha256crypt")
         assert sha256crypt.hashcat_mode == 7400
 
     def test_oracle(self):
-        candidates = identify_hash("EA4D5C2B1672CC9B1567490471E8F67DFF2D4487B2B91948")
-        names = [c.name for c in candidates]
-        assert "Oracle 10g/11g" in names
-        oracle = next(c for c in candidates if c.name == "Oracle 10g/11g")
-        assert oracle.hashcat_mode == 3100
+        oracle_s = identify_hash("ac5f1e62d21fd0529428b84d42e8955b04966703:38445748184477378130")
+        assert oracle_s[0].name == "Oracle 11g S type"
+        assert oracle_s[0].hashcat_mode == 112
+        assert oracle_s[0].john_format == "oracle11"
+
+        oracle_h = identify_hash("7A963A529D2E3229:3682427524")
+        assert oracle_h[0].name == "Oracle H type"
+        assert oracle_h[0].hashcat_mode == 3100
+        assert oracle_h[0].john_format == "oracle"
+
+    def test_legacy_oracle_is_not_mapped_to_wrong_hashcat_mode(self):
+        candidates = identify_hash("5FDAB69F543563582BA57894FE1C1361FB8ED57B903603F2C52ED1B4D642")
+        oracle = next(candidate for candidate in candidates if candidate.name == "Oracle 11g (legacy)")
+        assert oracle.hashcat_mode is None
+        assert oracle.john_format == "oracle11"
 
     def test_commands_included(self):
         candidates = identify_hash("5f4dcc3b5aa765d61d8327deb882cf99", "rockyou.txt")

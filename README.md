@@ -1,12 +1,12 @@
 # SmartCrack
 
-SmartCrack identifies password hash types and gives you ready-to-use `hashcat` and `john` commands. It supports 70+ hash formats and uses confidence scoring to rank candidates.
+SmartCrack identifies likely password hash formats and gives you candidate `hashcat` and `john` commands. It uses heuristic pattern matching and confidence scoring; ambiguous hashes can have multiple possible formats.
 
 > **Authorized use only.** Run this tool only on systems you own or have explicit permission to audit.
 
 ## Quick Start
 
-> 📘 For a full step-by-step walkthrough, see the [Getting Started Guide](GETTING_STARTED.md).
+> ðŸ“˜ For a full step-by-step walkthrough, see the [Getting Started Guide](GETTING_STARTED.md).
 
 ```bash
 # 1. Clone repository
@@ -34,7 +34,7 @@ smartcrack crack example_hashes.txt
 
 ## Features
 
-- **Hash identification (80+ types)** - MD5, SHA1, SHA256, bcrypt, Argon2, NTLM, sha512crypt, Kerberos, Cisco, and more
+- **Hash identification** - MD5, SHA1, SHA256, bcrypt, Argon2, NTLM, sha512crypt, Kerberos, Cisco, and more
 - **Structured format extraction** - Automatically parses Linux `/etc/shadow`, Windows pwdump/SAM dumps, and `user:hash` formats
 - **Ready-to-run commands** - Copy/paste exact `hashcat` and `john` commands generated for every candidate
 - **Zero-friction cracking** - Auto-detects tool (`hashcat` or `john`) and wordlist (`wordlist_sample.txt` or `rockyou.txt`) if omitted
@@ -44,7 +44,7 @@ smartcrack crack example_hashes.txt
 - **Safe execution** - Non-shell subprocess execution preventing injection vulnerabilities
 - **Persistent configuration** - Default wordlist and settings saved to `~/.smartcrack/config.json`
 
-## Supported Hash Types (80+)
+## Selected Hash Types
 
 | Type | Hashcat Mode | John Format |
 |------|--------------|-------------|
@@ -59,27 +59,21 @@ smartcrack crack example_hashes.txt
 | sha512crypt | 1800 | sha512crypt |
 | sha256crypt | 7400 | sha256crypt |
 | md5crypt | 500 | md5crypt |
-| MySQL 5.7+ | 7401 | mysql-sha1 |
-| Kerberos (AS-REP / TGS) | 18200 / 13100 | krb5asrep / krb5 |
-| Cisco Type 8 / 9 | 9200 / 9300 | cisco8 / cisco9 |
+| MySQL 4.1/MySQL 5 | 300 | mysql-sha1 |
+| Oracle H type | 3100 | oracle |
+| Oracle 11g S type | 112 | oracle11 |
+| Kerberos | 13100 | krb5 |
 | WPA-PBKDF2 | 2500 | wpapsk |
-| ...and 60+ more | | |
+| Additional formats | See `patterns.json` | Verify against the installed backend |
 
 Patterns are defined in `smartcrack/identifiers/patterns.json` - easy to extend.
 
 ## Installation
 
-### 1-Click Automated Setup
-- **Linux / macOS**:
-  ```bash
-  ./install.sh
-  source .venv/bin/activate
-  ```
-- **Windows**:
-  ```cmd
-  install.bat
-  .venv\Scripts\activate
-  ```
+### Prerequisites
+- Python 3.10+
+- `hashcat` (for GPU cracking)
+- `john` + extractors (`pdf2john`, `zip2john`, etc.)
 
 ### Manual Setup
 ```bash
@@ -142,8 +136,8 @@ python -m smartcrack crack --toolname hashcat hash.txt
 # Brute-force mask attack (hashcat only)
 python -m smartcrack crack --toolname hashcat --mask '?a?a?a?a?a?a' hash.txt
 
-# Use rules file (john only)
-python -m smartcrack crack --toolname john --rules /path/to/rules.txt --wordlist rockyou.txt hash.txt
+# Use a John config file containing a rules section
+python -m smartcrack crack --toolname john --rules /path/to/john.conf --wordlist rockyou.txt hash.txt
 ```
 
 | Option | Required | Description |
@@ -153,7 +147,7 @@ python -m smartcrack crack --toolname john --rules /path/to/rules.txt --wordlist
 | `--hashcat-mode`, `-m` | No | Override auto-detected hashcat mode |
 | `--john-format`, `-f` | No | Override auto-detected john format |
 | `--mask` | No | Hashcat mask for brute-force |
-| `--rules` | No | Rules file path (john only) |
+| `--rules` | No | John rules section, inline rule, or John config file containing rules |
 
 *Required unless `--mask` is used.
 
@@ -161,40 +155,39 @@ python -m smartcrack crack --toolname john --rules /path/to/rules.txt --wordlist
 
 ```
 smartcrack/
-├── cli.py                      # Typer + Rich CLI (identify, config, crack)
-├── models.py                   # Shared dataclasses
-├── __main__.py                 # Entry point
-├── config/
-│   ├── settings.py            # Pydantic Settings
-│   ├── legacy.py              # JSON migration
-│   └── store.py               # Compatibility wrappers
-├── detectors/
-│   └── input_detector.py      # Magic bytes + prefix detection
-├── extractors/
-│   └── john_extractors.py     # Hash extraction via john tools
-├── identifiers/
-│   ├── hash_identifier.py     # Pattern-based identification
-│   └── patterns.json          # 70+ regex patterns with metadata
-├── sessions/
-│   └── store.py               # Session logging (JSONL)
-├── utils/
-│   └── subprocess_safe.py     # Secure subprocess handling
-└── tests/
-    ├── test_identifier.py
-    └── test_cli.py
+â”œâ”€â”€ cli.py                      # Typer + Rich CLI (identify, config, crack)
+â”œâ”€â”€ models.py                   # Shared dataclasses
+â”œâ”€â”€ __main__.py                 # Entry point
+â”œâ”€â”€ config/
+â”‚   â””â”€â”€ settings.py            # Pydantic Settings and JSON config migration
+â”œâ”€â”€ crackers/
+â”‚   â””â”€â”€ planner.py             # Backend and command planning helpers
+â”œâ”€â”€ detectors/
+â”‚   â””â”€â”€ input_detector.py      # Magic bytes + prefix detection
+â”œâ”€â”€ extractors/
+â”‚   â””â”€â”€ john_extractors.py     # Hash extraction via john tools
+â”œâ”€â”€ identifiers/
+â”‚   â”œâ”€â”€ hash_identifier.py     # Pattern-based identification
+â”‚   â””â”€â”€ patterns.json          # Regex patterns with metadata
+â”œâ”€â”€ sessions/
+â”‚   â””â”€â”€ store.py               # Atomic JSON session logging
+â”œâ”€â”€ utils/
+â”‚   â””â”€â”€ subprocess_safe.py     # Secure subprocess handling
 ```
+
+Tests live in the repository-level `tests/` directory.
 
 Data flow:
 ```
-User Input → Identify → [shows candidates + commands]
-                     ↓
+User Input â†’ Identify â†’ [shows candidates + commands]
+                     â†“
                Crack (manual)
-                     ↓
-          Internal identify → Auto-detect mode/format
-                     ↓
-          Build command → Execute hashcat/john
-                     ↓
-          Log session → Stream output
+                     â†“
+          Internal identify â†’ Auto-detect mode/format
+                     â†“
+          Build command â†’ Execute hashcat/john
+                     â†“
+          Capture bounded output â†’ Log JSON session
 ```
 
 ## Testing
@@ -249,7 +242,7 @@ export SMARTCRACK_TIMEOUT_SECONDS=7200
 | Hash not identified | Check format; try `--json` for raw output |
 | Crack finds nothing | Larger wordlist or different mask |
 | Permission denied on config | Ensure `~/.smartcrack/` exists |
-| Oracle hash not detected | Must be 48-60 hex chars |
+| Oracle hash not detected | Use the documented `hash:salt` form for Oracle H or S type; legacy Oracle 11g hashes are John-only |
 
 ## Roadmap / Limitations
 

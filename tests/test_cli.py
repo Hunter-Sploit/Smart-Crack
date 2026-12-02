@@ -1,10 +1,17 @@
 import pytest
-from smartcrack.config import load_config, set_default_wordlist, reset_config, get_settings, Settings
+
+import smartcrack.config.settings as settings_module
+from smartcrack.config import get_settings, load_config, reset_config, set_default_wordlist
 
 
 class TestConfig:
-    def setup_method(self):
-        reset_config()
+    @pytest.fixture(autouse=True)
+    def isolate_config(self, tmp_path, monkeypatch):
+        monkeypatch.setattr(settings_module, "CONFIG_DIR", tmp_path / ".smartcrack")
+        monkeypatch.setattr(settings_module, "CONFIG_PATH", tmp_path / ".smartcrack" / "config.json")
+        monkeypatch.setattr(settings_module, "_settings", None)
+        yield
+        monkeypatch.setattr(settings_module, "_settings", None)
 
     def test_default_config(self):
         cfg = load_config()
@@ -28,11 +35,9 @@ class TestConfig:
     def test_migration_from_json(self):
         # Create old-style JSON config
         import json
-        from pathlib import Path
-        from smartcrack.config.settings import _settings
-        config_dir = Path.home() / ".smartcrack"
+        config_dir = settings_module.CONFIG_DIR
         config_dir.mkdir(parents=True, exist_ok=True)
-        config_path = config_dir / "config.json"
+        config_path = settings_module.CONFIG_PATH
         old_config = {
             "default_wordlist": "/old/path/wordlist.txt",
             "wordlists": ["/old/wordlist1.txt", "/old/wordlist2.txt"],
@@ -44,7 +49,6 @@ class TestConfig:
 
         try:
             # Force re-load to test migration
-            import smartcrack.config.settings as settings_module
             settings_module._settings = None
             cfg = load_config()
             assert cfg["default_wordlist"] == "/old/path/wordlist.txt"
@@ -112,22 +116,21 @@ class TestIdentifier:
         from smartcrack.identifiers.hash_identifier import identify_hash
         candidates = identify_hash("*2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19")
         names = [c.name for c in candidates]
-        assert "MySQL 5.7+" in names
-        mysql = next(c for c in candidates if c.name == "MySQL 5.7+")
-        assert mysql.hashcat_mode == 7401
+        assert "MySQL 4.1/MySQL 5" in names
+        mysql = next(c for c in candidates if c.name == "MySQL 4.1/MySQL 5")
+        assert mysql.hashcat_mode == 300
 
     def test_salted_md5(self):
         from smartcrack.identifiers.hash_identifier import identify_hash
         candidates = identify_hash("6a204bd8bce90f2a3a9e90a6e47213f8:salt")
         names = [c.name for c in candidates]
-        assert "MD5 (salted)" in names
-        assert "vBulletin" in names
-        salted = next(c for c in candidates if c.name == "MD5 (salted)")
-        assert salted.hashcat_mode == 10
+        assert "MD5 with salt (variant unknown)" in names
+        salted = next(c for c in candidates if c.name == "MD5 with salt (variant unknown)")
+        assert salted.hashcat_mode is None
 
     def test_sha256_crypt(self):
         from smartcrack.identifiers.hash_identifier import identify_hash
-        candidates = identify_hash("$5$salt$eGSigWJlPyHPltF4wY2i7kcD/dANpwKG7hOPOjYL7B5:salt")
+        candidates = identify_hash("$5$salt$eGSigWJlPyHPltF4wY2i7kcD/dANpwKG7hOPOjYL7B5")
         names = [c.name for c in candidates]
         assert "sha256crypt" in names
         sha256crypt = next(c for c in candidates if c.name == "sha256crypt")
@@ -135,11 +138,9 @@ class TestIdentifier:
 
     def test_oracle(self):
         from smartcrack.identifiers.hash_identifier import identify_hash
-        candidates = identify_hash("EA4D5C2B1672CC9B1567490471E8F67DFF2D4487B2B91948")
-        names = [c.name for c in candidates]
-        assert "Oracle 10g/11g" in names
-        oracle = next(c for c in candidates if c.name == "Oracle 10g/11g")
-        assert oracle.hashcat_mode == 3100
+        candidates = identify_hash("7A963A529D2E3229:3682427524")
+        assert candidates[0].name == "Oracle H type"
+        assert candidates[0].hashcat_mode == 3100
 
     def test_commands_included(self):
         from smartcrack.identifiers.hash_identifier import identify_hash
@@ -165,6 +166,7 @@ class TestIdentifier:
 class TestCliCommands:
     def test_cli_identify_success(self):
         from typer.testing import CliRunner
+
         from smartcrack.cli import app
         runner = CliRunner()
         result = runner.invoke(app, ["identify", "5f4dcc3b5aa765d61d8327deb882cf99"])
@@ -173,7 +175,9 @@ class TestCliCommands:
 
     def test_cli_identify_json(self):
         import json
+
         from typer.testing import CliRunner
+
         from smartcrack.cli import app
         runner = CliRunner()
         result = runner.invoke(app, ["identify", "5f4dcc3b5aa765d61d8327deb882cf99", "--json"])
@@ -184,6 +188,7 @@ class TestCliCommands:
 
     def test_cli_identify_prompt_empty(self):
         from typer.testing import CliRunner
+
         from smartcrack.cli import app
         runner = CliRunner()
         result = runner.invoke(app, ["identify"], input="\n")
@@ -192,6 +197,7 @@ class TestCliCommands:
 
     def test_cli_identify_user_hash_line(self):
         from typer.testing import CliRunner
+
         from smartcrack.cli import app
         runner = CliRunner()
         result = runner.invoke(app, ["identify", "admin:5f4dcc3b5aa765d61d8327deb882cf99"])

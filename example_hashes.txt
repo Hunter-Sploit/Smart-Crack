@@ -38,18 +38,18 @@ $2b$12$R9h/cIPz0gi.URNNGRV3rOevsLG8nVsDnOHEVHbvYkGJJ8qW4RVXO
 # password: "admin"
 209c6174da490caeb422f3fa5a7ae634
 
-# MD5 with salt (hashcat mode 10)
+# MD5 with salt (hash:salt does not identify the hashcat salt variant)
 # password: "password", salt: "salt"
 6a204bd8bce90f2a3a9e90a6e47213f8:salt
 
-# SHA256 with salt (hashcat mode 1710)
+# SHA256 crypt (hashcat mode 7400)
 # password: "password", salt: "salt"
-$5$salt$eGSigWJlPyHPltF4wY2i7kcD/dANpwKG7hOPOjYL7B5:salt
+$5$salt$eGSigWJlPyHPltF4wY2i7kcD/dANpwKG7hOPOjYL7B5
 
-# MySql 5.7+ hashes (hashcat mode 7401)
+# MySQL 4.1/MySQL 5 hashes (hashcat mode 300)
 # password: "password"
 *2470C0C06DEE42FD1618BB99005ADCA2EC9D1E19
 
-# Oracle 10g/11g (hashcat mode 3100)
+# Oracle H type (hashcat mode 3100)
 # password: "password"
-EA4D5C2B1672CC9B1567490471E8F67DFF2D4487B2B91948
+7A963A529D2E3229:3682427524

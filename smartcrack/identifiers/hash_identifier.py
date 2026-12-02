@@ -37,6 +37,9 @@ def extract_hash_from_credential_string(raw: str) -> tuple[str, str | None, str 
     Returns (raw, None, None) if no structured format is detected.
     """
     s = clean_input_string(raw)
+    # Network challenge-response records contain essential colon-delimited fields.
+    if "::" in s and re.fullmatch(r"[^:]+::[^:]*:[0-9a-fA-F]{16}:[0-9a-fA-F]{32}:[0-9a-fA-F]+", s):
+        return s, None, None
 
     # 1. /etc/shadow format: user:$id$...:...
     # e.g., root:$6$rounds=5000$salt$hash:18000:0:99999:7:::
