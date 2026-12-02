@@ -119,6 +119,12 @@ def test_rar_inline_and_ssh_declared_lengths():
     assert john_extractors._extract_payload(ssh.replace("$8$", "$9$"), "ssh") is None
 
 
+def test_openssh_aes_ctr_has_no_legacy_hashcat_route():
+    payload = "$".join(["", "sshng", "6", "16", MD5, "16", MD5, "4", "130"])
+    candidate, = identify_hash(payload)
+    assert candidate.john_format == "ssh" and candidate.hashcat_mode is None
+
+
 def test_oldoffice_type_three_preserves_optional_verification_field():
     payload = "$oldoffice$3*" + "*".join(["a" * 32, "b" * 32, "c" * 40, "d" * 64])
     assert john_extractors._extract_payload(f"fixture:{payload}", "office") == payload
