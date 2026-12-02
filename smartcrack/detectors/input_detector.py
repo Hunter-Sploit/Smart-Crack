@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import os
+import stat
 from pathlib import Path
 
 from smartcrack.identifiers.hash_identifier import looks_like_jwt
@@ -56,21 +58,21 @@ def detect_input(target: str) -> DetectionResult:
     """Detect file containers using bounded reads, or classify a raw hash string."""
     path = Path(target)
     try:
-        is_file = path.is_file()
-    except OSError:
-        is_file = False
+        file_info = path.stat() if target else None
+    except (OSError, ValueError):
+        file_info = None
 
-    if is_file:
+    if file_info is not None:
+        if not stat.S_ISREG(file_info.st_mode):
+            return DetectionResult(path, "non_regular_file", 0.0, ["input is not a regular file"])
         try:
-            with path.open("rb") as stream:
+            flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
+            with os.fdopen(os.open(path, flags), "rb") as stream:
+                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                    return DetectionResult(path, "non_regular_file", 0.0, ["input is not a regular file"])
                 sample = stream.read(MAX_DETECTION_SAMPLE_BYTES)
-        except OSError as exc:
-            return DetectionResult(
-                input_path=path,
-                kind="unreadable_file",
-                confidence=0.0,
-                reasons=[f"could not read input file: {exc}"]
-            )
+        except OSError:
+            return DetectionResult(path, "unreadable_file", 0.0, ["could not read input file"])
 
         # Office Open XML files are ZIP containers. Inspect this signature before
         # the general ZIP fallback so the office extractor can be selected.
@@ -100,6 +102,8 @@ def detect_input(target: str) -> DetectionResult:
                     reasons=[f"magic bytes matched {kind}"]
                 )
 
+        if b"\x00" in sample:
+            return DetectionResult(path, "binary_file", 0.40, ["unrecognized binary file"])
         text = sample.decode("utf-8", errors="ignore")
         if text.lstrip().startswith("-----BEGIN") and "PRIVATE KEY" in text:
             return DetectionResult(

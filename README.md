@@ -76,7 +76,7 @@ changes, plus the upstream evidence and validation scope.
 - Python 3.10+
 - Hashcat with an OpenCL runtime. On CPU-only Ubuntu Codespaces, PoCL provides the device.
 - John the Ripper **Jumbo** with optional extractors on PATH. Ubuntu's John core package may lack `--list=formats`.
-- Ubuntu Codespaces is the verified development environment. Debian and Kali are targets for follow-up validation.
+- Linux is the development priority. Ubuntu Codespaces is the verified environment. Debian and Kali remain targets for follow-up validation. Windows, macOS, and GPU execution are outside current validation.
 
 ### Manual Setup
 ```bash
@@ -92,6 +92,22 @@ sudo apt-get install hashcat pocl-opencl-icd clinfo
 ```
 
 ## Usage
+
+### Environment diagnostics
+
+Run `smartcrack doctor` for a read-only environment check or `smartcrack doctor --json` for structured diagnostics. The report covers backend availability, extractor utilities, OpenCL, wordlist status, and configuration/session directory status.
+
+### Candidate selection and dry runs
+
+Identification is heuristic. Interactive terminals allow candidate selection. Non-interactive runs stop when selection is ambiguous. Use `--hashcat-mode` or `--john-format` to explicitly select a verified format.
+
+Preview a redacted plan using `smartcrack crack --dry-run -t hashcat -m 0 -w wordlist_sample.txt HASH`.
+
+Dry runs do not launch cracking workloads, save configuration, or create session records. Archive extraction is skipped during dry runs.
+
+### Identification limits
+
+Identification reads up to 50 records by default. Use `--limit N` to select a limit between 1 and 200. Truncation is reported to stderr, preserving JSON output compatibility.
 
 ### 1. Identify Hashes
 
