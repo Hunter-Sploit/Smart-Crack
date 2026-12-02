@@ -1,4 +1,5 @@
 import json
+import re
 import subprocess
 import sys
 
@@ -32,7 +33,8 @@ def test_mask_cannot_silently_ignore_an_explicit_wordlist(monkeypatch, extra):
         ["crack", "a" * 32, "--mask", "?d", "--wordlist", "fixture.txt", *extra],
     )
     assert result.exit_code == 2
-    assert "Choose either --mask or --wordlist." in result.output
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", result.output)
+    assert "Choose either --mask or --wordlist." in plain
 
 
 def test_cli_import_defers_config_dependency():
