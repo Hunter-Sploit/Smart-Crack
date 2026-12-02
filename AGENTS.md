@@ -18,7 +18,7 @@ SmartCrack is a Python CLI for identifying likely password-hash formats, prepari
 - `tests/test_identifier.py`, `tests/test_cli.py`: identifier and config tests. CLI invocation regressions also live in `tests/test_reliability.py`.
 - `README.md`: user guide; `pyproject.toml` is package/development configuration and `requirements.txt` repeats runtime dependencies.
 
-The repository includes platform installers (`install.sh`, `install.bat`, `install.ps1`), launchers, Docker files, and additional guides (`GETTING_STARTED.md`, `TESTS.md`, `COMPARISON.md`). Preserve these distribution workflows. Check tracked files before documenting capabilities.
+The repository includes platform installers (`install.sh`, `install.bat`, `install.ps1`), launchers, Docker files, and the quick start (`GETTING_STARTED.md`). Preserve these distribution workflows. Check tracked files before documenting capabilities.
 
 ## Development setup and checks
 
@@ -41,7 +41,7 @@ Add focused regression tests for behavior changes. Keep tests isolated from the 
 2. Add or correct the narrowest suitable rule in `smartcrack/identifiers/patterns.json`. Use an anchored regex, descriptive name, priority, and truthful metadata. Avoid broad rules that claim one interpretation for ambiguous raw digests or salted layouts.
 3. Verify Hashcat mode and John format independently against the current tool's supported modes/formats. These can vary by release/build; a name in the data file is not proof the installed executable supports it.
 4. Add representative positive and negative tests, including ambiguous collisions, boundaries and malformed near-matches. Assert candidate ranking and each backend mapping separately.
-5. Check that generated examples preserve the required syntax and that actual cracking input is in the backend's expected format. Keep the README's examples and support table synchronized with verified rules.
+5. Check that generated examples preserve the required syntax and that actual cracking input is in the backend's expected format. Keep the README examples and registry notes synchronized with verified rules.
 
 ## Implementing features
 

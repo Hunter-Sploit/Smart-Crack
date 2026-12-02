@@ -113,8 +113,8 @@ def detect_input(target: str) -> DetectionResult:
                 confidence=0.95,
                 reasons=["PEM private key detected"]
             )
-        lines = [line.strip() for line in text.splitlines()
-                 if line.strip() and not line.strip().startswith(("#", "//", ";"))]
+        lines = [line for raw in text.splitlines() if (line := raw.strip())
+                 and not line.startswith(("#", "//", ";"))]
         if lines:
             kind = "hash_dump" if any(":" in line for line in lines) else "hash_list"
             return DetectionResult(input_path=path, kind=kind, confidence=0.85,

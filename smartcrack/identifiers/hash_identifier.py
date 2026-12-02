@@ -183,10 +183,8 @@ def identify_hash(text: str, wordlist: str = "wordlist.txt") -> list[HashCandida
     if not clean_text:
         return []
 
-    # 1. First attempt direct match
     candidates = _match_patterns(clean_text)
 
-    # 2. If no match or only generic Unknown Hex, try extracting from dump/shadow/user:hash format
     if not candidates or (len(candidates) == 1 and candidates[0].name == "Unknown Hex"):
         extracted_hash, _, fmt_hint = extract_hash_from_credential_string(clean_text)
         if extracted_hash != clean_text and fmt_hint:
@@ -220,8 +218,8 @@ def get_identification_table_data(candidates: list[HashCandidate]) -> list[dict[
     for c in candidates:
         hc = str(c.hashcat_mode) if c.hashcat_mode is not None else "-"
         jf = c.john_format or "-"
-        hc_cmd = c.commands.get("hashcat", "-") if hasattr(c, "commands") else "-"
-        j_cmd = c.commands.get("john", "-") if hasattr(c, "commands") else "-"
+        hc_cmd = c.commands.get("hashcat", "-")
+        j_cmd = c.commands.get("john", "-")
         rows.append({
             "candidate": c.name,
             "confidence": f"{c.confidence:.0%}",

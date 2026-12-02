@@ -19,7 +19,6 @@ dependencies = [
 [project.optional-dependencies]
 dev = [
     "pytest>=7.0",
-    "pytest-mock>=3.10",
     "ruff>=0.1.0",
     "mypy>=1.0",
 ]

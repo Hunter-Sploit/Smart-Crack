@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
 
 
 @dataclass
@@ -30,12 +29,3 @@ class HashCandidate:
     notes: str = ""
     commands: dict[str, str] = field(default_factory=dict)
     hashcat_alternate_mode: int | None = None
-
-
-@dataclass
-class CrackPlan:
-    backend: str
-    attack_mode: str
-    command: list[str]
-    rationale: list[str]
-    meta: dict[str, Any] = field(default_factory=dict)

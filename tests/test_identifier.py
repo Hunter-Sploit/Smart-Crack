@@ -76,6 +76,11 @@ class TestHashIdentifier:
         assert salted.hashcat_mode is None
         assert candidates[0].name == "vBulletin <3.8.5"
 
+    def test_salted_md5_does_not_infer_a_backend_from_an_unknown_salt(self):
+        candidates = identify_hash("6a204bd8bce90f2a3a9e90a6e47213f8:salt")
+        salted = next(c for c in candidates if c.name == "MD5 with salt (variant unknown)")
+        assert salted.hashcat_mode is None
+
     def test_ipb_salt_does_not_match_vbulletin(self):
         candidates = identify_hash("6a204bd8bce90f2a3a9e90a6e47213f8:12345")
         names = [candidate.name for candidate in candidates]
@@ -112,7 +117,6 @@ class TestHashIdentifier:
     def test_commands_included(self):
         candidates = identify_hash("5f4dcc3b5aa765d61d8327deb882cf99", "rockyou.txt")
         md5 = next(c for c in candidates if c.name == "MD5")
-        assert hasattr(md5, "commands")
         assert "hashcat" in md5.commands
         assert "john" in md5.commands
         assert "-m 0" in md5.commands["hashcat"]
@@ -120,11 +124,13 @@ class TestHashIdentifier:
 
     def test_unknown_hash(self):
         candidates = identify_hash("not_a_hash_at_all")
-        assert len(candidates) == 0 or (len(candidates) == 1 and candidates[0].name == "Unknown Hex")
+        assert candidates == []
 
     def test_confidence_ordering(self):
-        candidates = identify_hash("$2b$12$Yzk7dXbKj.0.EKjEpqgvN.8EhY2x3QUBgLhK5E1V0sJl1p7qFRx3u")
-        assert candidates[0].confidence >= candidates[1].confidence if len(candidates) > 1 else True
+        candidates = identify_hash("5f4dcc3b5aa765d61d8327deb882cf99")
+        scores = [candidate.confidence for candidate in candidates]
+        assert len(set(scores)) > 1
+        assert scores == sorted(scores, reverse=True)
 
     def test_username_hash_format(self):
         candidates = identify_hash("admin:5f4dcc3b5aa765d61d8327deb882cf99")

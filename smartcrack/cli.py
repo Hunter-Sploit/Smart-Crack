@@ -134,7 +134,7 @@ def identify(
     if not target:
         target = typer.prompt("Enter hash, dump line, or file path to identify", default="")
         if not target.strip():
-            console.print("No input provided. Usage: smartcrack identify <hash_or_file>")
+            console.print("No input provided. Use smartcrack identify <hash_or_file>.")
             return
     detection = detect_input(target.strip())
     try:
@@ -474,7 +474,7 @@ def _print_dry_run(
     if wordlist_error:
         warnings.append(wordlist_error)
     value = _preview_input(target, detection)
-    candidates = _candidates(value, target, detection, wordlist)
+    candidates = identify_hash(value, wordlist or "wordlist.txt") if value else []
     extractor_names = EXTRACTOR_MAP.get(detection.kind)
     if extractor_names:
         warnings.append("Archive extraction was skipped. The format cannot be verified from the file signature.")
@@ -532,7 +532,7 @@ def crack(
             raise typer.BadParameter("Pass a hash or input file as the target.")
         target = typer.prompt("Enter hash string or file path to crack", default="")
         if not target.strip():
-            console.print("No target provided. Usage: smartcrack crack <target>")
+            console.print("No target provided. Use smartcrack crack <target>.")
             return
     toolname = toolname.lower() if toolname else ""
     if toolname and toolname not in {"hashcat", "john"}:
@@ -586,12 +586,10 @@ def crack(
         candidates = _candidates(hash_value, target, detection, selected_wordlist)
         if not toolname:
             toolname = _auto_backend(candidates, hashcat_mode, john_format, mask, rules)
-            console.print(f"Auto-detected cracking tool: {toolname}")
+            console.print(f"Backend: {toolname}")
         binary = which(toolname)
         if not binary:
             raise ValueError(f"{toolname} not found in PATH. Install it or run smartcrack doctor.")
-        if len(candidates) > 1 and not override:
-            console.print("Multiple possible formats matched. Candidate scores are heuristic.")
         selector, candidate_name = _select_route(
             toolname, binary, candidates, hashcat_mode, john_format, prompt=_interactive()
         )
@@ -616,7 +614,6 @@ def crack(
                 else:
                     command.insert(1, f"--rules={rules}")
 
-        console.print(f"Running {toolname}.")
         timeout = cfg.get("timeout_seconds", 3600)
         result = execute_backend(
             toolname, command, timeout=timeout if isinstance(timeout, int) else 3600,

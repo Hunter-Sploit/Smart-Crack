@@ -16,7 +16,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 WORKDIR /app
 
 COPY . /app/
-RUN pip install --no-cache-dir . pytest pytest-mock
+RUN pip install --no-cache-dir . pytest
 
 ENTRYPOINT ["python", "-m", "smartcrack"]
 CMD ["--help"]
