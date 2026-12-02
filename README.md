@@ -1,6 +1,18 @@
 # SmartCrack
 
-SmartCrack is a Linux CLI for identifying likely password-hash formats and running Hashcat or John the Ripper against CTF fixtures or data you are authorized to audit. It can also extract hash records from supported encrypted files using John helpers.
+[![Version 0.2.0](https://img.shields.io/badge/version-0.2.0-blue)](CHANGELOG.md)
+[![Python 3.10+](https://img.shields.io/badge/Python-3.10%2B-blue)](pyproject.toml)
+[![Linux](https://img.shields.io/badge/platform-Linux-lightgrey)](#install-on-linux)
+[![MIT License](https://img.shields.io/badge/license-MIT-green)](LICENSE)
+[![Linux checks](https://github.com/Hunter-Sploit/Smart-Crack/actions/workflows/checks.yml/badge.svg?branch=main)](https://github.com/Hunter-Sploit/Smart-Crack/actions/workflows/checks.yml?query=branch%3Amain)
+
+SmartCrack is a Linux-first CLI for CTF fixtures and authorized password audits.
+
+## Features
+
+- Identify likely hash formats from individual hashes, text files, and common credential records. Review candidate formats in the terminal or as JSON.
+- Run Hashcat or John the Ripper with explicit format selection, a redacted dry run, live progress, and Ctrl+C cancellation.
+- Use John helpers to extract hash records from supported encrypted files. Run `doctor` to check backend and helper availability.
 
 ## Install on Linux
 
